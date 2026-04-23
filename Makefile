@@ -1,18 +1,23 @@
-HIPCC     = hipcc
-ARCH      = --offload-arch=gfx1101
-CFLAGS    = -O2 -std=c++17 $(ARCH)
-SDL_FLAGS = $(shell pkg-config --cflags --libs sdl3)
+HIPCC       = hipcc
+ARCH        = --offload-arch=gfx1101
+CFLAGS      = -std=c++17 $(ARCH)
+CFLAGS_REL  = $(CFLAGS) -O2 -march=native
+CFLAGS_DBG  = $(CFLAGS) -Og
+SDL_FLAGS   = $(shell pkg-config --cflags --libs sdl3)
 
-all: pathtracer
+all: pathtracer pathtracer-dbg
 
 pathtracer: src/main.cpp
-	$(HIPCC) $(CFLAGS) -x hip -o $@ $< $(SDL_FLAGS)
+	$(HIPCC) $(CFLAGS_REL) -x hip -o $@ $< $(SDL_FLAGS)
+
+pathtracer-dbg: src/main.cpp
+	$(HIPCC) $(CFLAGS_DBG) -x hip -o $@ $< $(SDL_FLAGS)
 
 # ISA inspection
 %.s: %.hip
-	$(HIPCC) $(CFLAGS) -S -o $@ $<
+	$(HIPCC) $(CFLAGS_REL) -S -o $@ $<
 
 clean:
-	rm -f pathtracer src/*.s src/kernels/*.s
+	rm -f pathtracer pathtracer-dbg src/*.s src/kernels/*.s
 
-.PHONY: all clean pathtracer
+.PHONY: all clean pathtracer pathtracer-dbg

@@ -60,8 +60,7 @@ int main(int argc, char **argv) {
     // Load Stanford Dragon (optional — skip gracefully if file not found)
     Triangle *dragon_tris = nullptr;
     int num_dragon_tris = 0;
-    bool has_dragon = false; // disabled for HW RT format debugging
-    (void)load_obj; // suppress unused warning
+    bool has_dragon = load_obj("models/dragon.obj", dragon_tris, num_dragon_tris, 0);
     if (has_dragon) {
         // y offset = -y_min * scale = 0.283 * 3 = 0.849 to sit on floor
         transform_obj(dragon_tris, num_dragon_tris, 3.0f, make_float3(2.78f, 0.849f, -2.78f));
