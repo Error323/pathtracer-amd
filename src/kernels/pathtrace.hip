@@ -1,0 +1,160 @@
+#pragma once
+#include "../math.h"
+#include "../scene.h"
+#include "../bvh.h"
+#include "traverse_sw.hip"
+
+// RNG: PCG hash
+
+__device__ inline uint32_t pcg_hash(uint32_t input) {
+    uint32_t state = input * 747796405u + 2891336453u;
+    uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+struct RNG {
+    uint32_t state;
+    __device__ void init(int x, int y, int width, int frame) {
+        state = pcg_hash((uint32_t)(y * width + x) ^ pcg_hash((uint32_t)frame));
+    }
+    __device__ float next() {
+        state = pcg_hash(state);
+        return (float)state / 4294967296.0f;
+    }
+};
+
+// Cosine-weighted hemisphere sampling
+
+__device__ inline float3 sample_hemisphere_cosine(float3 n, RNG &rng) {
+    float u1 = rng.next();
+    float u2 = rng.next();
+    float r = sqrtf(u1);
+    float theta = 2.0f * M_PI * u2;
+
+    float x = r * cosf(theta);
+    float y = r * sinf(theta);
+    float z = sqrtf(1.0f - u1);
+
+    float3 t;
+    if (fabsf(n.x) > 0.9f)
+        t = make_float3(0, 1, 0);
+    else
+        t = make_float3(1, 0, 0);
+    float3 b1 = normalize(cross(n, t));
+    float3 b2 = cross(n, b1);
+
+    return b1 * x + b2 * y + n * z;
+}
+
+// Path tracing kernel
+
+__global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
+                                 int width, int height, int frame,
+                                 Camera cam,
+                                 const Triangle *tris, int num_tris,
+                                 const BVHNode *nodes, int num_nodes,
+                                 const Material *mats) {
+    int x = blockIdx.x * blockDim.x + threadIdx.x;
+    int y = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= width || y >= height) return;
+
+    RNG rng;
+    rng.init(x, y, width, frame);
+
+    float u = (2.0f * (x + rng.next()) / width  - 1.0f);
+    float v = (1.0f - 2.0f * (y + rng.next()) / height);
+
+    float aspect = (float)width / height;
+    float half_h = tanf(cam.fov * 0.5f);
+
+    float3 fwd, right, up;
+    cam.get_axes(fwd, right, up);
+    float3 dir = normalize(fwd + right * (u * aspect * half_h) + up * (v * half_h));
+
+    Ray ray = make_ray(cam.pos, dir);
+
+    float3 throughput = make_float3(1, 1, 1);
+    float3 color = make_float3(0, 0, 0);
+
+    constexpr int MAX_BOUNCES = 8;
+
+    for (int bounce = 0; bounce < MAX_BOUNCES; bounce++) {
+        HitInfo hit;
+        if (!bvh_traverse(ray, nodes, num_nodes, tris, hit))
+            break;
+
+        const Material &mat = mats[hit.mat_id];
+
+        float3 n = hit.normal;
+        if (dot(n, ray.dir) > 0) n = -n;
+
+        float3 hit_pos = ray.origin + ray.dir * hit.t;
+
+        color += vmul(throughput, mat.emission);
+
+        if (mat.type == MAT_LIGHT) {
+            break;
+        } else if (mat.type == MAT_DIFFUSE) {
+            float3 new_dir = sample_hemisphere_cosine(n, rng);
+            throughput = vmul(throughput, mat.albedo);
+            ray = make_ray(hit_pos + n * 1e-4f, new_dir);
+        } else if (mat.type == MAT_MIRROR) {
+            float3 new_dir = reflect(ray.dir, n);
+            throughput = vmul(throughput, mat.albedo);
+            ray = make_ray(hit_pos + n * 1e-4f, new_dir);
+        } else if (mat.type == MAT_GLASS) {
+            float ior = 1.5f;
+            bool entering = dot(ray.dir, hit.normal) < 0;
+            float3 nl = entering ? n : -n;
+            float eta = entering ? (1.0f / ior) : ior;
+
+            float3 refracted;
+            float cos_theta = fminf(fabsf(dot(ray.dir, nl)), 1.0f);
+            float fresnel = schlick(cos_theta, ior);
+
+            if (!refract(ray.dir, nl, eta, refracted) || rng.next() < fresnel) {
+                float3 new_dir = reflect(ray.dir, nl);
+                ray = make_ray(hit_pos + nl * 1e-4f, new_dir);
+            } else {
+                ray = make_ray(hit_pos - nl * 1e-4f, normalize(refracted));
+            }
+            throughput = vmul(throughput, mat.albedo);
+        }
+
+        if (bounce >= 3) {
+            float p = fmaxf(throughput.x, fmaxf(throughput.y, throughput.z));
+            if (rng.next() > p) break;
+            throughput = throughput * (1.0f / p);
+        }
+    }
+
+    // Accumulate
+    int idx = y * width + x;
+    float4 prev = accum[idx];
+    float n_samples = prev.w + 1.0f;
+    float4 acc;
+    acc.x = prev.x + (color.x - prev.x) / n_samples;
+    acc.y = prev.y + (color.y - prev.y) / n_samples;
+    acc.z = prev.z + (color.z - prev.z) / n_samples;
+    acc.w = n_samples;
+    accum[idx] = acc;
+
+    // ACES tone mapping (Narkowicz 2015) + sRGB gamma
+    float3 c = make_float3(acc.x, acc.y, acc.z);
+    c = make_float3(
+        (c.x * (2.51f * c.x + 0.03f)) / (c.x * (2.43f * c.x + 0.59f) + 0.14f),
+        (c.y * (2.51f * c.y + 0.03f)) / (c.y * (2.43f * c.y + 0.59f) + 0.14f),
+        (c.z * (2.51f * c.z + 0.03f)) / (c.z * (2.43f * c.z + 0.59f) + 0.14f)
+    );
+    c.x = fminf(fmaxf(c.x, 0.0f), 1.0f);
+    c.y = fminf(fmaxf(c.y, 0.0f), 1.0f);
+    c.z = fminf(fmaxf(c.z, 0.0f), 1.0f);
+    c.x = powf(c.x, 1.0f / 2.2f);
+    c.y = powf(c.y, 1.0f / 2.2f);
+    c.z = powf(c.z, 1.0f / 2.2f);
+
+    uint8_t rb = (uint8_t)(c.x * 255.0f);
+    uint8_t gb = (uint8_t)(c.y * 255.0f);
+    uint8_t bb = (uint8_t)(c.z * 255.0f);
+    framebuffer[idx] = (0xFFu << 24) | (bb << 16) | (gb << 8) | rb;
+}
