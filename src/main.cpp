@@ -7,6 +7,7 @@
 #include "math.h"
 #include "scene.h"
 #include "bvh.h"
+#include "loader.h"
 #include "kernels/pathtrace.hip"
 
 #define HIP_CHECK(call) do {                                       \
@@ -48,10 +49,28 @@ int main(int argc, char **argv) {
     }
 
     // --- Build scene ---
-    Triangle *h_tris = nullptr;
+    Triangle *box_tris = nullptr;
     Material *h_mats = nullptr;
-    int num_tris = 0, num_mats = 0;
-    build_cornell_box(h_tris, num_tris, h_mats, num_mats);
+    int num_box_tris = 0, num_mats = 0;
+    build_cornell_box(box_tris, num_box_tris, h_mats, num_mats);
+
+    // Load Stanford Dragon (optional — skip gracefully if file not found)
+    Triangle *dragon_tris = nullptr;
+    int num_dragon_tris = 0;
+    bool has_dragon = load_obj("models/dragon.obj", dragon_tris, num_dragon_tris, 0);
+    if (has_dragon) {
+        // y offset = -y_min * scale = 0.283 * 3 = 0.849 to sit on floor
+        transform_obj(dragon_tris, num_dragon_tris, 3.0f, make_float3(2.78f, 0.849f, -2.78f));
+    }
+
+    int num_tris = num_box_tris + num_dragon_tris;
+    Triangle *h_tris = new Triangle[num_tris];
+    memcpy(h_tris, box_tris, num_box_tris * sizeof(Triangle));
+    if (has_dragon)
+        memcpy(h_tris + num_box_tris, dragon_tris, num_dragon_tris * sizeof(Triangle));
+    delete[] box_tris;
+    delete[] dragon_tris;
+
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
     // --- Build BVH ---
