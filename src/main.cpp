@@ -4,9 +4,12 @@
 #include <cstdint>
 #include <cmath>
 
+#define USE_HW_RT
+
 #include "math.h"
 #include "scene.h"
 #include "bvh.h"
+#include "bvh_hw.h"
 #include "loader.h"
 #include "kernels/pathtrace.hip"
 
@@ -57,7 +60,8 @@ int main(int argc, char **argv) {
     // Load Stanford Dragon (optional — skip gracefully if file not found)
     Triangle *dragon_tris = nullptr;
     int num_dragon_tris = 0;
-    bool has_dragon = load_obj("models/dragon.obj", dragon_tris, num_dragon_tris, 0);
+    bool has_dragon = false; // disabled for HW RT format debugging
+    (void)load_obj; // suppress unused warning
     if (has_dragon) {
         // y offset = -y_min * scale = 0.283 * 3 = 0.849 to sit on floor
         transform_obj(dragon_tris, num_dragon_tris, 3.0f, make_float3(2.78f, 0.849f, -2.78f));
@@ -73,22 +77,78 @@ int main(int argc, char **argv) {
 
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
-    // --- Build BVH ---
+    // --- Build software BVH (used for HW BVH construction; nodes not needed at runtime) ---
     BVHNode *h_nodes = nullptr;
     int num_nodes = 0;
     build_bvh(h_tris, num_tris, h_nodes, num_nodes);
     printf("BVH: %d nodes\n", num_nodes);
 
+#ifdef USE_HW_RT
+    // --- Build hardware BVH ---
+    HWBvh h_hw_bvh = build_hw_bvh(h_nodes, num_nodes, h_tris, num_tris);
+
+    // Debug: dump root box node and first triangle node
+    {
+        HWBoxNode *root = (HWBoxNode *)h_hw_bvh.data;
+        printf("Root box node (bi=0):\n");
+        printf("  child[0]=0x%08x child[1]=0x%08x child[2]=0x%08x child[3]=0x%08x\n",
+               root->child[0], root->child[1], root->child[2], root->child[3]);
+        printf("  bbox[0] min=(%g,%g,%g) max=(%g,%g,%g)\n",
+               root->bbox[0][0][0], root->bbox[0][0][1], root->bbox[0][0][2],
+               root->bbox[0][1][0], root->bbox[0][1][1], root->bbox[0][1][2]);
+        printf("  bbox[1] min=(%g,%g,%g) max=(%g,%g,%g)\n",
+               root->bbox[1][0][0], root->bbox[1][0][1], root->bbox[1][0][2],
+               root->bbox[1][1][0], root->bbox[1][1][1], root->bbox[1][1][2]);
+
+        int n_internal = h_hw_bvh.num_box;
+        HWTriNode *tri0 = (HWTriNode *)(h_hw_bvh.data + n_internal * 128);
+        printf("Triangle node 0 (byte off=%d):\n", n_internal * 128);
+        printf("  v0=(%g,%g,%g) v1=(%g,%g,%g) v2=(%g,%g,%g) tri_id=%u\n",
+               tri0->v0[0], tri0->v0[1], tri0->v0[2],
+               tri0->v1[0], tri0->v1[1], tri0->v1[2],
+               tri0->v2[0], tri0->v2[1], tri0->v2[2],
+               tri0->tri_id);
+    }
+
+    // --- Upload to GPU ---
+    Triangle *d_tris = nullptr;
+    Material *d_mats = nullptr;
+    BVHNode  *d_nodes = nullptr;  // not used at runtime in HW RT mode, but keep for now
+    uint8_t  *d_hw_bvh = nullptr;
+    HIP_CHECK(hipMalloc(&d_tris,   num_tris * sizeof(Triangle)));
+    HIP_CHECK(hipMalloc(&d_mats,   num_mats * sizeof(Material)));
+    HIP_CHECK(hipMalloc(&d_nodes,  num_nodes * sizeof(BVHNode)));
+    HIP_CHECK(hipMalloc(&d_hw_bvh, h_hw_bvh.size));
+    HIP_CHECK(hipMemcpy(d_tris,   h_tris,          num_tris  * sizeof(Triangle),   hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_mats,   h_mats,          num_mats  * sizeof(Material),   hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_nodes,  h_nodes,         num_nodes * sizeof(BVHNode),    hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_hw_bvh, h_hw_bvh.data,  h_hw_bvh.size,                  hipMemcpyHostToDevice));
+
+    // Build resource descriptor using GPU address of BVH buffer
+    uint64_t bvh_gpu_addr = (uint64_t)(uintptr_t)d_hw_bvh;
+    // Size field = number of 8-byte units in the BVH buffer minus 1.
+    // Using count of BVH nodes was wrong: triangle node ptrs (min 499) all
+    // exceeded the old value (62), causing the hardware to reject every hit.
+    uint64_t num_nodes_m1 = (h_hw_bvh.size / 8) - 1;
+    uint32_t hw_desc_raw[4];
+    make_bvh_descriptor(bvh_gpu_addr, num_nodes_m1, hw_desc_raw);
+    uint4 hw_desc = make_uint4(hw_desc_raw[0], hw_desc_raw[1], hw_desc_raw[2], hw_desc_raw[3]);
+    uint32_t hw_root_ptr = h_hw_bvh.root_ptr;
+    printf("HW BVH: gpu_addr=0x%llx root_ptr=0x%x size=%zu bytes\n",
+           (unsigned long long)bvh_gpu_addr, hw_root_ptr, h_hw_bvh.size);
+    free(h_hw_bvh.data);
+#else
     // --- Upload to GPU ---
     Triangle *d_tris = nullptr;
     Material *d_mats = nullptr;
     BVHNode  *d_nodes = nullptr;
-    HIP_CHECK(hipMalloc(&d_tris, num_tris * sizeof(Triangle)));
-    HIP_CHECK(hipMalloc(&d_mats, num_mats * sizeof(Material)));
+    HIP_CHECK(hipMalloc(&d_tris,  num_tris  * sizeof(Triangle)));
+    HIP_CHECK(hipMalloc(&d_mats,  num_mats  * sizeof(Material)));
     HIP_CHECK(hipMalloc(&d_nodes, num_nodes * sizeof(BVHNode)));
-    HIP_CHECK(hipMemcpy(d_tris, h_tris, num_tris * sizeof(Triangle), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_mats, h_mats, num_mats * sizeof(Material), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_nodes, h_nodes, num_nodes * sizeof(BVHNode), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_tris,  h_tris,  num_tris  * sizeof(Triangle), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_mats,  h_mats,  num_mats  * sizeof(Material), hipMemcpyHostToDevice));
+    HIP_CHECK(hipMemcpy(d_nodes, h_nodes, num_nodes * sizeof(BVHNode),  hipMemcpyHostToDevice));
+#endif
 
     // --- Framebuffer + accumulation buffer ---
     uint32_t *d_framebuffer = nullptr;
@@ -189,13 +249,34 @@ int main(int argc, char **argv) {
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
-            cam, d_tris, num_tris, d_nodes, num_nodes, d_mats);
+            cam, d_tris, num_tris, d_nodes, num_nodes, d_mats
+#ifdef USE_HW_RT
+            , hw_root_ptr, hw_desc
+#endif
+            );
         HIP_CHECK(hipDeviceSynchronize());
         frame++;
 
         // Copy to host and display
         HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer,
             WIDTH * HEIGHT * sizeof(uint32_t), hipMemcpyDeviceToHost));
+
+        // Save PPM on 'P' keypress (or first frame if -dump flag ever added)
+        if (keys[SDL_SCANCODE_P]) {
+            FILE *f = fopen("frame.ppm", "wb");
+            if (f) {
+                fprintf(f, "P6\n%d %d\n255\n", WIDTH, HEIGHT);
+                for (int i = 0; i < WIDTH * HEIGHT; i++) {
+                    uint32_t px = h_framebuffer[i];
+                    uint8_t rgb[3] = { (uint8_t)(px & 0xFF),
+                                       (uint8_t)((px >> 8) & 0xFF),
+                                       (uint8_t)((px >> 16) & 0xFF) };
+                    fwrite(rgb, 1, 3, f);
+                }
+                fclose(f);
+                printf("Saved frame.ppm (%d spp)\n", frame);
+            }
+        }
 
         SDL_UpdateTexture(texture, NULL, h_framebuffer, WIDTH * sizeof(uint32_t));
         SDL_RenderTexture(renderer, texture, NULL, NULL);
@@ -219,6 +300,9 @@ int main(int argc, char **argv) {
     HIP_CHECK(hipFree(d_tris));
     HIP_CHECK(hipFree(d_mats));
     HIP_CHECK(hipFree(d_nodes));
+#ifdef USE_HW_RT
+    HIP_CHECK(hipFree(d_hw_bvh));
+#endif
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

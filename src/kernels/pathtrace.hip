@@ -3,6 +3,9 @@
 #include "../scene.h"
 #include "../bvh.h"
 #include "traverse_sw.hip"
+#ifdef USE_HW_RT
+#include "traverse_hw.hip"
+#endif
 
 // RNG: PCG hash
 
@@ -53,7 +56,11 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
                                  Camera cam,
                                  const Triangle *tris, int num_tris,
                                  const BVHNode *nodes, int num_nodes,
-                                 const Material *mats) {
+                                 const Material *mats
+#ifdef USE_HW_RT
+                                 , uint32_t hw_root_ptr, uint4 hw_desc
+#endif
+                                 ) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -80,8 +87,13 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 
     for (int bounce = 0; bounce < MAX_BOUNCES; bounce++) {
         HitInfo hit;
+#ifdef USE_HW_RT
+        if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit))
+            break;
+#else
         if (!bvh_traverse(ray, nodes, num_nodes, tris, hit))
             break;
+#endif
 
         const Material &mat = mats[hit.mat_id];
 

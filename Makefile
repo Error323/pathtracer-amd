@@ -15,4 +15,4 @@ pathtracer: src/main.cpp
 clean:
 	rm -f pathtracer src/*.s src/kernels/*.s
 
-.PHONY: all clean
+.PHONY: all clean pathtracer
