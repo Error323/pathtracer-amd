@@ -163,6 +163,8 @@ int main(int /*argc*/, char ** /*argv*/) {
     HIP_CHECK(hipMalloc(&d_box_hits, sizeof(uint32_t)));
     HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(uint32_t)));
     uint32_t h_box_hits = 0, h_tri_hits = 0;
+    float avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
+    constexpr float EMA_ALPHA = 0.05f;
     bool show_debug = true;
 
     // --- Camera ---
@@ -279,6 +281,10 @@ int main(int /*argc*/, char ** /*argv*/) {
             HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
             HIP_CHECK(hipMemcpy(&h_tri_hits, d_tri_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
         }
+        float ms = dt * 1000.0f;
+        avg_ms  = avg_ms  * (1.f - EMA_ALPHA) + ms * EMA_ALPHA;
+        avg_box = avg_box * (1.f - EMA_ALPHA) + (float)h_box_hits * EMA_ALPHA;
+        avg_tri = avg_tri * (1.f - EMA_ALPHA) + (float)h_tri_hits * EMA_ALPHA;
         frame++;
 
         // Copy to host and display
@@ -310,11 +316,11 @@ int main(int /*argc*/, char ** /*argv*/) {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             snprintf(line, sizeof(line), "spp:       %d", frame);
             SDL_RenderDebugText(renderer, 10, 10, line);
-            snprintf(line, sizeof(line), "ms/frame:  %.1f", dt * 1000.0f);
+            snprintf(line, sizeof(line), "ms/frame:  %.1f", avg_ms);
             SDL_RenderDebugText(renderer, 10, 26, line);
-            snprintf(line, sizeof(line), "box hits:  %u", h_box_hits);
+            snprintf(line, sizeof(line), "box hits:  %.0f", avg_box);
             SDL_RenderDebugText(renderer, 10, 42, line);
-            snprintf(line, sizeof(line), "tri hits:  %u", h_tri_hits);
+            snprintf(line, sizeof(line), "tri hits:  %.0f", avg_tri);
             SDL_RenderDebugText(renderer, 10, 58, line);
             snprintf(line, sizeof(line), "cam pos:   %.2f %.2f %.2f", cam.pos.x, cam.pos.y, cam.pos.z);
             SDL_RenderDebugText(renderer, 10, 74, line);
