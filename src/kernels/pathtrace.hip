@@ -56,7 +56,8 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
                                  Camera cam,
                                  const Triangle *tris, int num_tris,
                                  const BVHNode *nodes, int num_nodes,
-                                 const Material *mats
+                                 const Material *mats,
+                                 float3 *albedo_buf, float3 *normal_buf
 #ifdef USE_HW_RT
                                  , uint32_t hw_root_ptr, uint4 hw_desc
 #endif
@@ -96,6 +97,8 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 
     float3 throughput = make_float3(1, 1, 1);
     float3 color = make_float3(0, 0, 0);
+    float3 first_albedo = make_float3(0.f, 0.f, 0.f);
+    float3 first_normal = make_float3(0.f, 0.f, 0.f);
     int local_box = 0, local_tri = 0;
 
     constexpr int MAX_BOUNCES = 8;
@@ -124,6 +127,11 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
         if (back_face) n = -n;
 
         float3 hit_pos = ray.origin + ray.dir * hit.t;
+
+        if (bounce == 0) {
+            first_albedo = mat.albedo;
+            first_normal = n;
+        }
 
         color += vmul(throughput, mat.emission);
 
@@ -176,6 +184,10 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 
     // Accumulate
     int idx = y * width + x;
+
+    // Write denoiser aux buffers
+    albedo_buf[idx] = first_albedo;
+    normal_buf[idx] = first_normal;
     float4 prev = accum[idx];
     float n_samples = prev.w + 1.0f;
     float4 acc;
@@ -203,4 +215,34 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
     uint8_t gb = (uint8_t)(c.y * 255.0f);
     uint8_t bb = (uint8_t)(c.z * 255.0f);
     framebuffer[idx] = (0xFFu << 24) | (bb << 16) | (gb << 8) | rb;
+}
+
+// Pack float4 accumulation buffer → float3 for OIDN (GPU-side, no CPU round-trip)
+__global__ void pack_color_kernel(const float4 *accum, float3 *color, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        color[i] = make_float3(accum[i].x, accum[i].y, accum[i].z);
+}
+
+// Tone-map denoised float3 HDR → ABGR8888 framebuffer (GPU-side)
+__global__ void tonemap_kernel(const float3 *input, uint32_t *framebuffer, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    float3 c = input[i];
+    // ACES
+    c = make_float3(
+        (c.x * (2.51f * c.x + 0.03f)) / (c.x * (2.43f * c.x + 0.59f) + 0.14f),
+        (c.y * (2.51f * c.y + 0.03f)) / (c.y * (2.43f * c.y + 0.59f) + 0.14f),
+        (c.z * (2.51f * c.z + 0.03f)) / (c.z * (2.43f * c.z + 0.59f) + 0.14f)
+    );
+    c.x = fminf(fmaxf(c.x, 0.f), 1.f);
+    c.y = fminf(fmaxf(c.y, 0.f), 1.f);
+    c.z = fminf(fmaxf(c.z, 0.f), 1.f);
+    c.x = powf(c.x, 1.f / 2.2f);
+    c.y = powf(c.y, 1.f / 2.2f);
+    c.z = powf(c.z, 1.f / 2.2f);
+    uint8_t rb = (uint8_t)(c.x * 255.f);
+    uint8_t gb = (uint8_t)(c.y * 255.f);
+    uint8_t bb = (uint8_t)(c.z * 255.f);
+    framebuffer[i] = (0xFFu << 24) | (bb << 16) | (gb << 8) | rb;
 }

@@ -1,5 +1,6 @@
 #include <hip/hip_runtime.h>
 #include <SDL3/SDL.h>
+#include <OpenImageDenoise/oidn.hpp>
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
@@ -158,13 +159,42 @@ int main(int /*argc*/, char ** /*argv*/) {
     HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
     HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
 
+    // --- Denoiser aux buffers (GPU) ---
+    float3 *d_albedo = nullptr, *d_normal = nullptr;
+    HIP_CHECK(hipMalloc(&d_albedo, WIDTH * HEIGHT * sizeof(float3)));
+    HIP_CHECK(hipMalloc(&d_normal, WIDTH * HEIGHT * sizeof(float3)));
+
+    // --- OIDN (HIP backend — match benchmark: Device storage, simple device creation) ---
+    oidn::DeviceRef oidn_device = oidn::newDevice(oidn::DeviceType::HIP);
+    oidn_device.commit();
+    printf("OIDN device type: %d (1=CPU, 4=HIP)\n", oidn_device.get<int>("type"));
+    const size_t oidn_buf_size = (size_t)WIDTH * HEIGHT * 3 * sizeof(float);
+    oidn::BufferRef oidn_color  = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
+    oidn::BufferRef oidn_albedo = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
+    oidn::BufferRef oidn_normal = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
+    oidn::BufferRef oidn_output = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
+    oidn::FilterRef oidn_filter = oidn_device.newFilter("RT");
+    oidn_filter.setImage("color",  oidn_color,  oidn::Format::Float3, WIDTH, HEIGHT);
+    oidn_filter.setImage("albedo", oidn_albedo, oidn::Format::Float3, WIDTH, HEIGHT);
+    oidn_filter.setImage("normal", oidn_normal, oidn::Format::Float3, WIDTH, HEIGHT);
+    oidn_filter.setImage("output", oidn_output, oidn::Format::Float3, WIDTH, HEIGHT);
+    oidn_filter.set("hdr", true);
+    oidn_filter.commit();
+    // Warmup: first execute triggers JIT compilation of HIP kernels
+    oidn_filter.executeAsync();
+    oidn_device.sync();
+    oidn_filter.executeAsync();
+    oidn_device.sync();
+    printf("OIDN warmup done\n");
+    bool denoiser_active = false;
+
     // --- Stats counters ---
     uint32_t *d_box_hits = nullptr, *d_tri_hits = nullptr;
     HIP_CHECK(hipMalloc(&d_box_hits, sizeof(uint32_t)));
     HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(uint32_t)));
     uint32_t h_box_hits = 0, h_tri_hits = 0;
     float avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
-    constexpr float EMA_ALPHA = 0.05f;
+    constexpr float EMA_ALPHA = 0.2f;
     bool show_debug = true;
 
     // --- Camera ---
@@ -210,6 +240,10 @@ int main(int /*argc*/, char ** /*argv*/) {
                 }
                 if (ev.key.scancode == SDL_SCANCODE_F1)
                     show_debug = !show_debug;
+                if (ev.key.scancode == SDL_SCANCODE_N) {
+                    denoiser_active = !denoiser_active;
+                    printf("Denoiser %s\n", denoiser_active ? "ON" : "OFF");
+                }
                 if (ev.key.scancode == SDL_SCANCODE_F2) {
                     cam.aperture = cam.aperture > 0.f ? 0.f : 0.05f;
                     printf("DOF %s (aperture=%.3f, focus=%.1f)\n",
@@ -270,7 +304,8 @@ int main(int /*argc*/, char ** /*argv*/) {
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
-            cam, d_tris, num_tris, d_nodes, num_nodes, d_mats
+            cam, d_tris, num_tris, d_nodes, num_nodes, d_mats,
+            d_albedo, d_normal
 #ifdef USE_HW_RT
             , hw_root_ptr, hw_desc
 #endif
@@ -286,6 +321,19 @@ int main(int /*argc*/, char ** /*argv*/) {
         avg_box = avg_box * (1.f - EMA_ALPHA) + (float)h_box_hits * EMA_ALPHA;
         avg_tri = avg_tri * (1.f - EMA_ALPHA) + (float)h_tri_hits * EMA_ALPHA;
         frame++;
+
+        if (denoiser_active) {
+            int n = WIDTH * HEIGHT;
+            pack_color_kernel<<<(n + 255) / 256, 256>>>(d_accum, (float3*)oidn_color.getData(), n);
+            HIP_CHECK(hipMemcpy(oidn_albedo.getData(), d_albedo, oidn_buf_size, hipMemcpyDeviceToDevice));
+            HIP_CHECK(hipMemcpy(oidn_normal.getData(), d_normal, oidn_buf_size, hipMemcpyDeviceToDevice));
+            oidn_filter.executeAsync();
+            oidn_device.sync();
+            const char *oidn_err = nullptr;
+            if (oidn_device.getError(oidn_err) != oidn::Error::None)
+                fprintf(stderr, "OIDN: %s\n", oidn_err);
+            tonemap_kernel<<<(n + 255) / 256, 256>>>((const float3*)oidn_output.getData(), d_framebuffer, n);
+        }
 
         // Copy to host and display
         HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer,
@@ -336,6 +384,8 @@ int main(int /*argc*/, char ** /*argv*/) {
     HIP_CHECK(hipFree(d_accum));
     HIP_CHECK(hipFree(d_box_hits));
     HIP_CHECK(hipFree(d_tri_hits));
+    HIP_CHECK(hipFree(d_albedo));
+    HIP_CHECK(hipFree(d_normal));
     HIP_CHECK(hipFree(d_tris));
     HIP_CHECK(hipFree(d_mats));
     HIP_CHECK(hipFree(d_nodes));
