@@ -165,12 +165,22 @@ static uint32_t build_hw_recursive(
     return hw_ptr(byte_off, HW_NODE_BOX32);
 }
 
+struct HWBvhStats {
+    int leaf_depth_min;
+    int leaf_depth_max;
+    float leaf_depth_mean;
+    int leaf_tri_min;     // always 1 (one triangle per leaf)
+    int leaf_tri_max;
+    float leaf_tri_mean;
+};
+
 struct HWBvh {
     uint8_t  *data;       // CPU-side buffer (new[])
     size_t    size;       // bytes
     uint32_t  root_ptr;   // hardware node pointer for the root
     int       num_box;    // number of box nodes
     int       num_tri;    // number of triangle nodes
+    HWBvhStats stats;
 };
 
 static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int num_sw_nodes,
@@ -210,6 +220,39 @@ static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int num_sw_nodes,
     bvh.root_ptr = root_ptr;
     bvh.num_box  = n_internal;
     bvh.num_tri  = n_leaf;
+
+    // Compute leaf depth stats by walking the HW BVH
+    bvh.stats = {};
+    bvh.stats.leaf_depth_min = INT_MAX;
+    bvh.stats.leaf_tri_min   = 1;
+    bvh.stats.leaf_tri_max   = 1;
+    bvh.stats.leaf_tri_mean  = 1.0f;
+    int depth_sum = 0, leaf_count = 0;
+    struct StackEntry { uint32_t ptr; int depth; };
+    StackEntry stk[256];
+    int sp = 0;
+    stk[sp++] = {root_ptr, 0};
+    while (sp > 0) {
+        auto [ptr, depth] = stk[--sp];
+        uint32_t type = ptr & 7u;
+        uint32_t byte_off = (ptr & ~7u) << 3;
+        if (type == HW_NODE_TRIANGLE) {
+            leaf_count++;
+            depth_sum += depth;
+            if (depth < bvh.stats.leaf_depth_min) bvh.stats.leaf_depth_min = depth;
+            if (depth > bvh.stats.leaf_depth_max) bvh.stats.leaf_depth_max = depth;
+        } else if (type == HW_NODE_BOX32) {
+            const HWBoxNode *box = (const HWBoxNode *)(buf + byte_off);
+            for (int i = 0; i < 4; i++)
+                if (box->child[i] != HW_NODE_INVALID)
+                    stk[sp++] = {box->child[i], depth + 1};
+        }
+    }
+    bvh.stats.leaf_depth_mean = leaf_count > 0 ? (float)depth_sum / leaf_count : 0;
+    printf("HW BVH leaf depth: min=%d max=%d mean=%.1f (%d leaves)\n",
+           bvh.stats.leaf_depth_min, bvh.stats.leaf_depth_max,
+           bvh.stats.leaf_depth_mean, leaf_count);
+
     return bvh;
 }
 

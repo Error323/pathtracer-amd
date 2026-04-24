@@ -135,6 +135,7 @@ int main(int argc, char **argv) {
     uint32_t hw_root_ptr = h_hw_bvh.root_ptr;
     printf("HW BVH: gpu_addr=0x%llx root_ptr=0x%x size=%zu bytes\n",
            (unsigned long long)bvh_gpu_addr, hw_root_ptr, h_hw_bvh.size);
+    HWBvhStats bvh_stats = h_hw_bvh.stats;
     free(h_hw_bvh.data);
 #else
     // --- Upload to GPU ---
@@ -162,7 +163,7 @@ int main(int argc, char **argv) {
     HIP_CHECK(hipMalloc(&d_box_hits, sizeof(uint32_t)));
     HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(uint32_t)));
     uint32_t h_box_hits = 0, h_tri_hits = 0;
-    bool show_debug = false;
+    bool show_debug = true;
 
     // --- Camera ---
     Camera cam = {};
@@ -299,26 +300,18 @@ int main(int argc, char **argv) {
         if (show_debug) {
             char line[128];
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-            snprintf(line, sizeof(line), "1 spp/frame");
+            snprintf(line, sizeof(line), "spp:       %d", frame);
             SDL_RenderDebugText(renderer, 10, 10, line);
-            snprintf(line, sizeof(line), "8 bounces max");
+            snprintf(line, sizeof(line), "ms/frame:  %.1f", dt * 1000.0f);
             SDL_RenderDebugText(renderer, 10, 26, line);
-            snprintf(line, sizeof(line), "%.1f ms/frame", dt * 1000.0f);
+            snprintf(line, sizeof(line), "box hits:  %u", h_box_hits);
             SDL_RenderDebugText(renderer, 10, 42, line);
-            snprintf(line, sizeof(line), "Box hits: %u", h_box_hits);
+            snprintf(line, sizeof(line), "tri hits:  %u", h_tri_hits);
             SDL_RenderDebugText(renderer, 10, 58, line);
-            snprintf(line, sizeof(line), "Tri hits: %u", h_tri_hits);
-            SDL_RenderDebugText(renderer, 10, 74, line);
         }
 
         SDL_RenderPresent(renderer);
 
-        if (frame % 10 == 0) {
-            char title[128];
-            snprintf(title, sizeof(title), "RDNA3 Path Tracer | %d spp | %.1f ms/frame",
-                     frame, dt * 1000.0f);
-            SDL_SetWindowTitle(window, title);
-        }
     }
 
     // Cleanup
