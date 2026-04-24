@@ -1,5 +1,6 @@
 #pragma once
 #include "math.h"
+#include "arena.h"
 
 enum MaterialType : uint32_t {
     MAT_DIFFUSE = 0,
@@ -43,10 +44,10 @@ static inline void add_quad(Triangle *tris, int &count,
     tris[count++] = {a, c, d, mat};
 }
 
-static void build_cornell_box(Triangle *&h_tris, int &num_tris,
+static void build_cornell_box(Arena *arena, Triangle *&h_tris, int &num_tris,
                                Material *&h_mats, int &num_mats) {
     num_mats = 5;
-    h_mats = new Material[num_mats];
+    h_mats = ArenaPush<Material>(arena, num_mats);
     h_mats[0] = {make_float3(0.73f, 0.73f, 0.73f), make_float3(0,0,0), MAT_DIFFUSE};
     h_mats[1] = {make_float3(0.65f, 0.05f, 0.05f), make_float3(0,0,0), MAT_DIFFUSE};
     h_mats[2] = {make_float3(0.12f, 0.45f, 0.15f), make_float3(0,0,0), MAT_DIFFUSE};
@@ -54,7 +55,7 @@ static void build_cornell_box(Triangle *&h_tris, int &num_tris,
     h_mats[4] = {make_float3(0.999f, 0.999f, 0.999f), make_float3(0,0,0), MAT_MIRROR};
 
     num_tris = 0;
-    h_tris = new Triangle[64];
+    h_tris = ArenaPush<Triangle>(arena, 64);
 
     // Floor (white)
     add_quad(h_tris, num_tris,

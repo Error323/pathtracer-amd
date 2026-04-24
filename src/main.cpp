@@ -6,6 +6,7 @@
 
 #define USE_HW_RT
 
+#include "arena.h"
 #include "math.h"
 #include "scene.h"
 #include "bvh.h"
@@ -51,40 +52,42 @@ int main(int /*argc*/, char ** /*argv*/) {
         return 1;
     }
 
+    // --- Memory arenas ---
+    Arena *permanent = ArenaAlloc(MiB(16), KiB(64));   // framebuffer, lives until exit
+    Arena *scratch   = ArenaAlloc(GiB(1),  MiB(4));    // scene + BVH data, freed after GPU upload
+
     // --- Build scene ---
     Triangle *box_tris = nullptr;
     Material *h_mats = nullptr;
     int num_box_tris = 0, num_mats = 0;
-    build_cornell_box(box_tris, num_box_tris, h_mats, num_mats);
+    build_cornell_box(scratch, box_tris, num_box_tris, h_mats, num_mats);
 
     // Load Stanford Dragon (optional — skip gracefully if file not found)
     Triangle *dragon_tris = nullptr;
     int num_dragon_tris = 0;
-    bool has_dragon = load_obj("models/dragon.obj", dragon_tris, num_dragon_tris, 0);
+    bool has_dragon = load_obj(scratch, "models/dragon.obj", dragon_tris, num_dragon_tris, 0);
     if (has_dragon) {
         // y offset = -y_min * scale = 0.283 * 3 = 0.849 to sit on floor
         transform_obj(dragon_tris, num_dragon_tris, 3.0f, make_float3(2.78f, 0.849f, -2.78f));
     }
 
     int num_tris = num_box_tris + num_dragon_tris;
-    Triangle *h_tris = new Triangle[num_tris];
+    Triangle *h_tris = ArenaPush<Triangle>(scratch, num_tris);
     memcpy(h_tris, box_tris, num_box_tris * sizeof(Triangle));
     if (has_dragon)
         memcpy(h_tris + num_box_tris, dragon_tris, num_dragon_tris * sizeof(Triangle));
-    delete[] box_tris;
-    delete[] dragon_tris;
 
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
     // --- Build software BVH (used for HW BVH construction; nodes not needed at runtime) ---
     BVHNode *h_nodes = nullptr;
     int num_nodes = 0;
-    build_bvh(h_tris, num_tris, h_nodes, num_nodes);
+    build_bvh(scratch, h_tris, num_tris, h_nodes, num_nodes);
     printf("BVH: %d nodes\n", num_nodes);
 
 #ifdef USE_HW_RT
     // --- Build hardware BVH ---
-    HWBvh h_hw_bvh = build_hw_bvh(h_nodes, num_nodes, h_tris, num_tris);
+    HWBvh h_hw_bvh = build_hw_bvh(scratch, h_nodes, num_nodes, h_tris, num_tris);
 
     // Debug: dump root box node and first triangle node
     {
@@ -136,7 +139,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     printf("HW BVH: gpu_addr=0x%llx root_ptr=0x%x size=%zu bytes\n",
            (unsigned long long)bvh_gpu_addr, hw_root_ptr, h_hw_bvh.size);
     (void)h_hw_bvh.stats;  // available for future overlay use
-    free(h_hw_bvh.data);
+    ArenaFree(scratch);  // all CPU-side scene + BVH data released at once
 #else
     // --- Upload to GPU ---
     Triangle *d_tris = nullptr;
@@ -153,7 +156,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     // --- Framebuffer + accumulation buffer ---
     uint32_t *d_framebuffer = nullptr;
     float4   *d_accum = nullptr;
-    uint32_t *h_framebuffer = (uint32_t *)malloc(WIDTH * HEIGHT * sizeof(uint32_t));
+    uint32_t *h_framebuffer = ArenaPush<uint32_t>(permanent, WIDTH * HEIGHT);
     HIP_CHECK(hipMalloc(&d_framebuffer, WIDTH * HEIGHT * sizeof(uint32_t)));
     HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
     HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
@@ -315,10 +318,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     }
 
     // Cleanup
-    free(h_framebuffer);
-    delete[] h_tris;
-    delete[] h_mats;
-    delete[] h_nodes;
+    ArenaFree(permanent);
     HIP_CHECK(hipFree(d_framebuffer));
     HIP_CHECK(hipFree(d_accum));
     HIP_CHECK(hipFree(d_box_hits));

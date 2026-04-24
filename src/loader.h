@@ -11,7 +11,7 @@
 // Triangulates quads (4-vertex faces) by fan decomposition.
 // Returns true on success; caller owns the allocated array.
 
-static bool load_obj(const char *path, Triangle *&tris, int &num_tris, uint32_t mat_id) {
+static bool load_obj(Arena *arena, const char *path, Triangle *&tris, int &num_tris, uint32_t mat_id) {
     FILE *f = fopen(path, "r");
     if (!f) {
         fprintf(stderr, "load_obj: cannot open '%s'\n", path);
@@ -59,7 +59,7 @@ static bool load_obj(const char *path, Triangle *&tris, int &num_tris, uint32_t 
     fclose(f);
 
     num_tris = (int)faces.size();
-    tris = new Triangle[num_tris];
+    tris = ArenaPush<Triangle>(arena, num_tris);
     memcpy(tris, faces.data(), num_tris * sizeof(Triangle));
 
     printf("load_obj: '%s' -> %d vertices, %d triangles\n",

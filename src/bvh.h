@@ -176,13 +176,12 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
     return idx;
 }
 
-static void build_bvh(const Triangle *tris, int num_tris,
+static void build_bvh(Arena *arena, const Triangle *tris, int num_tris,
                        BVHNode *&h_nodes, int &num_nodes) {
-    int *indices = new int[num_tris];
+    int *indices = ArenaPush<int>(arena, num_tris);
     for (int i = 0; i < num_tris; i++) indices[i] = i;
 
-    h_nodes = new BVHNode[2 * num_tris];
+    h_nodes = ArenaPush<BVHNode>(arena, 2 * num_tris);
     num_nodes = 0;
     build_bvh_recursive(h_nodes, num_nodes, indices, 0, num_tris, tris);
-    delete[] indices;
 }

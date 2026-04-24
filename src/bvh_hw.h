@@ -183,7 +183,7 @@ struct HWBvh {
     HWBvhStats stats;
 };
 
-static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int /*num_sw_nodes*/,
+static HWBvh build_hw_bvh(Arena *arena, const BVHNode *sw_nodes, int /*num_sw_nodes*/,
                            const Triangle *tris, int num_tris) {
     if (num_tris == 0) return {};
 
@@ -198,8 +198,7 @@ static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int /*num_sw_nodes*/,
     size_t total = (size_t)n_internal * 128 + (size_t)n_leaf * 64;
 
     // Allocate with 256-byte alignment for the resource descriptor
-    uint8_t *buf = (uint8_t *)aligned_alloc(256, (total + 255) & ~255ull);
-    assert(buf && "HW BVH allocation failed");
+    uint8_t *buf = ArenaPushAligned<uint8_t>(arena, (total + 255) & ~255ull, 256);
     memset(buf, 0, total);
 
     HWBoxNode *box_nodes = (HWBoxNode *)buf;
