@@ -320,6 +320,7 @@ int main(int /*argc*/, char ** /*argv*/) {
             , hw_root_ptr, hw_desc
 #endif
             , d_box_hits, d_tri_hits
+            , denoiser_active ? 4 : 8
             );
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {

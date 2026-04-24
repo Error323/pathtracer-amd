@@ -62,7 +62,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                  uint32_t hw_root_ptr, uint4 hw_desc
 #endif
                  ,
-                 uint32_t* box_hit_count, uint32_t* tri_hit_count) {
+                 uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
 #ifdef USE_HW_RT
     (void)num_tris;
     (void)nodes;
@@ -85,8 +85,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     int local_box = 0, local_tri = 0;
     int idx = y * width + x;
 
-    constexpr int SAMPLES_PER_PIXEL = 4;
-    constexpr int MAX_BOUNCES = 8;
+    constexpr int SAMPLES_PER_PIXEL = 2;
+    // max_bounces passed as kernel arg (lower when denoiser is active)
     float3 color_sum = make_float3(0.f, 0.f, 0.f);
 
     for (int s = 0; s < SAMPLES_PER_PIXEL; s++) {
@@ -109,7 +109,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         float3 color = make_float3(0, 0, 0);
         bool specular_bounce = true;
 
-        for (int bounce = 0; bounce < MAX_BOUNCES; bounce++) {
+        for (int bounce = 0; bounce < max_bounces; bounce++) {
             HitInfo hit;
 #ifdef USE_HW_RT
             if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit, local_box, local_tri)) break;
