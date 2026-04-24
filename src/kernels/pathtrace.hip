@@ -57,7 +57,8 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
                                  const Triangle *tris, int num_tris,
                                  const BVHNode *nodes, int num_nodes,
                                  const Material *mats,
-                                 float3 *albedo_buf, float3 *normal_buf
+                                 float3 *albedo_buf, float3 *normal_buf,
+                                 const AreaLight *lights, int num_lights
 #ifdef USE_HW_RT
                                  , uint32_t hw_root_ptr, uint4 hw_desc
 #endif
@@ -100,6 +101,7 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
     float3 first_albedo = make_float3(0.f, 0.f, 0.f);
     float3 first_normal = make_float3(0.f, 0.f, 0.f);
     int local_box = 0, local_tri = 0;
+    bool specular_bounce = true;  // camera ray counts as specular for emission
 
     constexpr int MAX_BOUNCES = 8;
 
@@ -119,7 +121,7 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
         bool back_face = dot(n, ray.dir) > 0;
 
         // Opaque back-faces are transparent (see through walls from outside)
-        if (back_face && (mat.type == MAT_DIFFUSE || mat.type == MAT_LIGHT)) {
+        if (back_face && mat.type == MAT_DIFFUSE) {
             ray = make_ray(ray.origin + ray.dir * (hit.t + 1e-4f), ray.dir);
             continue;
         }
@@ -133,18 +135,58 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
             first_normal = n;
         }
 
-        color += vmul(throughput, mat.emission);
+        // Only count emission on specular paths / camera ray (NEE handles diffuse)
+        if (specular_bounce)
+            color += vmul(throughput, mat.emission);
 
         if (mat.type == MAT_LIGHT) {
             break;
         } else if (mat.type == MAT_DIFFUSE) {
+            // --- NEE: sample a random light ---
+            if (num_lights > 0) {
+                int li = (int)(rng.next() * num_lights);
+                if (li >= num_lights) li = num_lights - 1;
+                const AreaLight &light = lights[li];
+
+                float3 lp = light.pos + light.edge1 * rng.next() + light.edge2 * rng.next();
+                float3 to_light = lp - hit_pos;
+                float dist2 = dot(to_light, to_light);
+                float dist = sqrtf(dist2);
+                float3 light_dir = to_light * (1.f / dist);
+
+                float cos_hit   = dot(n, light_dir);
+                float cos_light = dot(light.normal, light_dir * -1.f);
+
+                if (cos_hit > 0.f && cos_light > 0.f) {
+                    Ray shadow_ray = make_ray(hit_pos + n * 1e-4f, light_dir);
+                    HitInfo shadow_hit;
+                    bool shadow_blocked;
+#ifdef USE_HW_RT
+                    shadow_blocked = hw_bvh_traverse(shadow_ray, hw_desc, hw_root_ptr, tris,
+                                                     shadow_hit, local_box, local_tri);
+#else
+                    shadow_blocked = bvh_traverse(shadow_ray, nodes, num_nodes, tris,
+                                                  shadow_hit, local_box, local_tri);
+#endif
+                    if (!shadow_blocked || shadow_hit.t >= dist - 0.01f) {
+                        float geom = cos_hit * cos_light * light.area / ((float)M_PI * dist2);
+                        float3 direct = vmul(mat.albedo, light.emission) * geom;
+                        // Scale by num_lights to compensate for random light selection (pdf = 1/num_lights)
+                        color += vmul(throughput, direct) * (float)num_lights;
+                    }
+                }
+            }
+
+            // Indirect bounce
             float3 new_dir = sample_hemisphere_cosine(n, rng);
             throughput = vmul(throughput, mat.albedo);
             ray = make_ray(hit_pos + n * 1e-4f, new_dir);
+            specular_bounce = false;
         } else if (mat.type == MAT_MIRROR) {
             float3 new_dir = reflect(ray.dir, n);
             throughput = vmul(throughput, mat.albedo);
             ray = make_ray(hit_pos + n * 1e-4f, new_dir);
+            specular_bounce = true;
         } else if (mat.type == MAT_GLASS) {
             // n is already flipped to face the incoming ray (line above).
             // Use it directly for refract/reflect — no second flip needed.
@@ -169,6 +211,7 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
                 ray = make_ray(hit_pos - n * 1e-4f, ref_dir);
             }
             throughput = vmul(throughput, mat.albedo);
+            specular_bounce = true;
         }
 
         if (bounce >= 3) {

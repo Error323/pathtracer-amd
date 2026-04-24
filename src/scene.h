@@ -15,6 +15,15 @@ struct Material {
     MaterialType type;
 };
 
+struct AreaLight {
+    float3 pos;       // corner a
+    float3 edge1;     // b - a
+    float3 edge2;     // d - a
+    float3 normal;
+    float3 emission;
+    float  area;
+};
+
 struct Triangle {
     float3   v0, v1, v2;
     float3   n0, n1, n2;  // per-vertex normals (for smooth shading)
@@ -118,9 +127,51 @@ static void build_cornell_box(Arena *arena, Triangle *&h_tris, int &num_tris,
         make_float3(5.55f, 0, 0), make_float3(5.55f, 4.48f, 0),
         make_float3(5.55f, 4.48f, -5.55f), make_float3(5.55f, 0, -5.55f), 2, 7, 4);
 
-    // Light (small quad on ceiling)
+    // Light (small quad on ceiling, wound so normal faces DOWN into the room)
     add_quad(h_tris, num_tris,
-        make_float3(2.13f, 4.47f, -2.27f), make_float3(3.43f, 4.47f, -2.27f),
-        make_float3(3.43f, 4.47f, -3.32f), make_float3(2.13f, 4.47f, -3.32f), 3);
+        make_float3(2.13f, 4.47f, -2.27f), make_float3(2.13f, 4.47f, -3.32f),
+        make_float3(3.43f, 4.47f, -3.32f), make_float3(3.43f, 4.47f, -2.27f), 3);
+}
 
+// Extract area lights from the triangle list. Each pair of MAT_LIGHT triangles
+// (emitted by add_quad) is reconstructed as one quad light.
+static void build_area_lights(Arena *arena, const Triangle *tris, int num_tris,
+                               const Material *mats,
+                               AreaLight *&lights, int &num_lights) {
+    // Count light triangles
+    int count = 0;
+    for (int i = 0; i < num_tris; i++)
+        if (mats[tris[i].mat_id].type == MAT_LIGHT) count++;
+
+    lights = ArenaPush<AreaLight>(arena, count);  // upper bound
+    num_lights = 0;
+
+    for (int i = 0; i < num_tris; i++) {
+        if (mats[tris[i].mat_id].type != MAT_LIGHT) continue;
+
+        // Quads are emitted in pairs: tri[i]=(a,b,c), tri[i+1]=(a,c,d)
+        if (i + 1 < num_tris && tris[i + 1].mat_id == tris[i].mat_id &&
+            mats[tris[i + 1].mat_id].type == MAT_LIGHT) {
+            const Triangle &t0 = tris[i];
+            const Triangle &t1 = tris[i + 1];
+            AreaLight &l = lights[num_lights++];
+            l.pos      = t0.v0;
+            l.edge1    = t0.v1 - t0.v0;   // b - a
+            l.edge2    = t1.v2 - t0.v0;   // d - a
+            l.normal   = normalize(cross(l.edge1, l.edge2));
+            l.area     = length(cross(l.edge1, l.edge2));
+            l.emission = mats[t0.mat_id].emission;
+            i++;  // skip paired triangle
+        } else {
+            const Triangle &t = tris[i];
+            AreaLight &l = lights[num_lights++];
+            l.pos      = t.v0;
+            l.edge1    = t.v1 - t.v0;
+            l.edge2    = t.v2 - t.v0;
+            l.normal   = normalize(cross(l.edge1, l.edge2));
+            l.area     = length(cross(l.edge1, l.edge2)) * 0.5f;
+            l.emission = mats[t.mat_id].emission;
+        }
+    }
+    printf("Lights: %d area lights\n", num_lights);
 }
