@@ -157,6 +157,13 @@ int main(int argc, char **argv) {
     HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
     HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
 
+    // --- Stats counters ---
+    uint32_t *d_box_hits = nullptr, *d_tri_hits = nullptr;
+    HIP_CHECK(hipMalloc(&d_box_hits, sizeof(uint32_t)));
+    HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(uint32_t)));
+    uint32_t h_box_hits = 0, h_tri_hits = 0;
+    bool show_debug = false;
+
     // --- Camera ---
     Camera cam = {};
     cam.pos = make_float3(2.78f, 2.78f, 2.0f);
@@ -196,6 +203,8 @@ int main(int argc, char **argv) {
                         running = false;
                     }
                 }
+                if (ev.key.scancode == SDL_SCANCODE_F1)
+                    show_debug = !show_debug;
                 keys[ev.key.scancode] = true;
                 break;
             case SDL_EVENT_KEY_UP:
@@ -245,6 +254,8 @@ int main(int argc, char **argv) {
         }
 
         // Render
+        HIP_CHECK(hipMemset(d_box_hits, 0, sizeof(uint32_t)));
+        HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(uint32_t)));
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
@@ -252,8 +263,13 @@ int main(int argc, char **argv) {
 #ifdef USE_HW_RT
             , hw_root_ptr, hw_desc
 #endif
+            , d_box_hits, d_tri_hits
             );
         HIP_CHECK(hipDeviceSynchronize());
+        if (show_debug) {
+            HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
+            HIP_CHECK(hipMemcpy(&h_tri_hits, d_tri_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
+        }
         frame++;
 
         // Copy to host and display
@@ -279,6 +295,22 @@ int main(int argc, char **argv) {
 
         SDL_UpdateTexture(texture, NULL, h_framebuffer, WIDTH * sizeof(uint32_t));
         SDL_RenderTexture(renderer, texture, NULL, NULL);
+
+        if (show_debug) {
+            char line[128];
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            snprintf(line, sizeof(line), "1 spp/frame");
+            SDL_RenderDebugText(renderer, 10, 10, line);
+            snprintf(line, sizeof(line), "8 bounces max");
+            SDL_RenderDebugText(renderer, 10, 26, line);
+            snprintf(line, sizeof(line), "%.1f ms/frame", dt * 1000.0f);
+            SDL_RenderDebugText(renderer, 10, 42, line);
+            snprintf(line, sizeof(line), "Box hits: %u", h_box_hits);
+            SDL_RenderDebugText(renderer, 10, 58, line);
+            snprintf(line, sizeof(line), "Tri hits: %u", h_tri_hits);
+            SDL_RenderDebugText(renderer, 10, 74, line);
+        }
+
         SDL_RenderPresent(renderer);
 
         if (frame % 10 == 0) {
@@ -296,6 +328,8 @@ int main(int argc, char **argv) {
     delete[] h_nodes;
     HIP_CHECK(hipFree(d_framebuffer));
     HIP_CHECK(hipFree(d_accum));
+    HIP_CHECK(hipFree(d_box_hits));
+    HIP_CHECK(hipFree(d_tri_hits));
     HIP_CHECK(hipFree(d_tris));
     HIP_CHECK(hipFree(d_mats));
     HIP_CHECK(hipFree(d_nodes));

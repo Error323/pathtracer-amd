@@ -37,7 +37,9 @@ __device__ inline bool hw_bvh_traverse(
     uint4           desc,       // BVH resource descriptor (sgpr_r[4])
     uint32_t        root_ptr,   // root node pointer
     const Triangle *tris,       // for normal / material lookup after hit
-    HitInfo        &hit)
+    HitInfo        &hit,
+    int            &box_hits,
+    int            &tri_hits)
 {
     hit.t = FLT_MAX;
     bool found = false;
@@ -80,6 +82,7 @@ __device__ inline bool hw_bvh_traverse(
             // Result: 4 child pointers sorted closest-first.
             // Push in reverse so closest is popped first.
             // Bounds-check stack to prevent overflow if format is wrong.
+            if (r0 != HW_NODE_INVALID) box_hits++;
             if (r3 != HW_NODE_INVALID && sp < 60) stack[sp++] = r3;
             if (r2 != HW_NODE_INVALID && sp < 60) stack[sp++] = r2;
             if (r1 != HW_NODE_INVALID && sp < 60) stack[sp++] = r1;
@@ -87,6 +90,7 @@ __device__ inline bool hw_bvh_traverse(
         } else {
             // Triangle result: { t_num, t_denom, tri_id, hit_status }
             if (r3) {   // hit_status != 0
+                tri_hits++;
                 float t = __uint_as_float(r0) / __uint_as_float(r1);
                 if (t > 1e-4f && t < hit.t) {
                     hit.t = t;

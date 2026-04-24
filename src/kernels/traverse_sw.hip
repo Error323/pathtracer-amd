@@ -61,7 +61,8 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
 }
 
 __device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int num_nodes,
-                                     const Triangle *tris, HitInfo &hit) {
+                                     const Triangle *tris, HitInfo &hit,
+                                     int &box_hits, int &tri_hits) {
     hit.t = FLT_MAX;
     bool found = false;
 
@@ -74,10 +75,12 @@ __device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int nu
         const BVHNode &node = nodes[idx];
 
         if (!ray_aabb(ray, node.aabb, hit.t)) continue;
+        box_hits++;
 
         if (node.tri_idx >= 0) {
             HitInfo tmp;
             if (ray_triangle(ray, tris[node.tri_idx], hit.t, tmp)) {
+                tri_hits++;
                 hit = tmp;
                 found = true;
             }

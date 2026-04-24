@@ -60,6 +60,7 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 #ifdef USE_HW_RT
                                  , uint32_t hw_root_ptr, uint4 hw_desc
 #endif
+                                 , uint32_t *box_hit_count, uint32_t *tri_hit_count
                                  ) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
@@ -82,16 +83,17 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 
     float3 throughput = make_float3(1, 1, 1);
     float3 color = make_float3(0, 0, 0);
+    int local_box = 0, local_tri = 0;
 
     constexpr int MAX_BOUNCES = 8;
 
     for (int bounce = 0; bounce < MAX_BOUNCES; bounce++) {
         HitInfo hit;
 #ifdef USE_HW_RT
-        if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit))
+        if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit, local_box, local_tri))
             break;
 #else
-        if (!bvh_traverse(ray, nodes, num_nodes, tris, hit))
+        if (!bvh_traverse(ray, nodes, num_nodes, tris, hit, local_box, local_tri))
             break;
 #endif
 
@@ -139,6 +141,10 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
             throughput = throughput * (1.0f / p);
         }
     }
+
+    // Accumulate per-ray stats (one atomicAdd per pixel, not per test)
+    atomicAdd(box_hit_count, (uint32_t)local_box);
+    atomicAdd(tri_hit_count, (uint32_t)local_tri);
 
     // Accumulate
     int idx = y * width + x;
