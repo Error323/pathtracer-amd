@@ -141,6 +141,7 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
             // n is already flipped to face the incoming ray (line above).
             // Use it directly for refract/reflect — no second flip needed.
             float ior = 1.5f;
+            constexpr float GLASS_ROUGHNESS = 0.03f;  // 0 = perfect, higher = frostier
             bool entering = dot(ray.dir, hit.normal) < 0;
             float eta = entering ? (1.0f / ior) : ior;
 
@@ -150,9 +151,14 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 
             if (!refract(ray.dir, n, eta, refracted) || rng.next() < fresnel) {
                 float3 new_dir = reflect(ray.dir, n);
+                // Frost: perturb reflection direction
+                new_dir = normalize(new_dir + sample_hemisphere_cosine(new_dir, rng) * GLASS_ROUGHNESS);
                 ray = make_ray(hit_pos + n * 1e-4f, new_dir);
             } else {
-                ray = make_ray(hit_pos - n * 1e-4f, normalize(refracted));
+                // Frost: perturb refraction direction
+                float3 ref_dir = normalize(refracted);
+                ref_dir = normalize(ref_dir + sample_hemisphere_cosine(ref_dir, rng) * GLASS_ROUGHNESS);
+                ray = make_ray(hit_pos - n * 1e-4f, ref_dir);
             }
             throughput = vmul(throughput, mat.albedo);
         }
