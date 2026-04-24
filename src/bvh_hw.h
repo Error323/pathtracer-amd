@@ -56,21 +56,47 @@ struct HWTriNode {
 };
 static_assert(sizeof(HWTriNode) == 64, "");
 
-// ─── CPU BVH builder ────────────────────────────────────────────────────────
+// ─── CPU BVH4 builder (collapsed from binary BVH) ──────────────────────────
+//
+// The hardware tests 4 child AABBs per box node in parallel and sorts by
+// distance.  A naive binary→HW conversion wastes 2 of 4 slots.  BVH4
+// collapse pulls grandchildren up: if a binary child is internal, replace
+// it with its two children — yielding 3 or 4 effective children per node.
 
-// Count internal (non-leaf) and leaf nodes in a software BVH subtree.
+// Gather up to 4 effective children by collapsing one level.
+// Returns the number of children (2–4).
+static int gather_children(const BVHNode *sw, int sw_idx, int out[4]) {
+    const BVHNode &node = sw[sw_idx];
+    int n = 0;
+    // Left branch
+    if (sw[node.left].tri_idx < 0) {  // internal → collapse
+        out[n++] = sw[node.left].left;
+        out[n++] = sw[node.left].right;
+    } else {
+        out[n++] = node.left;
+    }
+    // Right branch
+    if (sw[node.right].tri_idx < 0) {  // internal → collapse
+        out[n++] = sw[node.right].left;
+        out[n++] = sw[node.right].right;
+    } else {
+        out[n++] = node.right;
+    }
+    return n;
+}
+
+// Count BVH4 box and triangle nodes (uses same collapse logic as builder).
 static void count_hw_nodes(const BVHNode *sw, int idx,
                             int &n_internal, int &n_leaf) {
-    const BVHNode &n = sw[idx];
-    if (n.tri_idx >= 0) { n_leaf++;    return; }
+    if (sw[idx].tri_idx >= 0) { n_leaf++; return; }
     n_internal++;
-    count_hw_nodes(sw, n.left,  n_internal, n_leaf);
-    count_hw_nodes(sw, n.right, n_internal, n_leaf);
+    int children[4];
+    int nc = gather_children(sw, idx, children);
+    for (int i = 0; i < nc; i++)
+        count_hw_nodes(sw, children[i], n_internal, n_leaf);
 }
 
 // Recursive builder — returns the hardware node pointer for this subtree.
-// box_base: byte offset of the first box node in the buffer
-// tri_base: byte offset of the first triangle node in the buffer
 static uint32_t build_hw_recursive(
     const BVHNode *sw, int sw_idx,
     const Triangle *tris,
@@ -100,42 +126,40 @@ static uint32_t build_hw_recursive(
         return hw_ptr(byte_off, HW_NODE_TRIANGLE);
     }
 
-    // ── Internal: create a box node ──
+    // ── Internal: create a BVH4 box node ──
+    int children[4];
+    int nc = gather_children(sw, sw_idx, children);
+
     int bi = box_count++;  // reserve slot before recursing
 
-    // Recurse for both children
-    uint32_t c0 = build_hw_recursive(sw, sw_node.left,  tris,
-                                     box_nodes, box_count, tri_nodes, tri_count,
-                                     tri_base_off);
-    uint32_t c1 = build_hw_recursive(sw, sw_node.right, tris,
-                                     box_nodes, box_count, tri_nodes, tri_count,
-                                     tri_base_off);
+    // Recurse on each effective child
+    uint32_t child_ptrs[4];
+    for (int i = 0; i < nc; i++)
+        child_ptrs[i] = build_hw_recursive(sw, children[i], tris,
+                                           box_nodes, box_count,
+                                           tri_nodes, tri_count,
+                                           tri_base_off);
 
-    // Fill in box node data using the child AABBs stored in the software BVH
+    // Fill box node
     HWBoxNode &bn = box_nodes[bi];
     memset(&bn, 0, sizeof(bn));
 
-    auto fill_child = [&](int slot, const AABB &bb) {
-        bn.bbox[slot][0][0] = bb.mn.x;
-        bn.bbox[slot][0][1] = bb.mn.y;
-        bn.bbox[slot][0][2] = bb.mn.z;
-        bn.bbox[slot][1][0] = bb.mx.x;
-        bn.bbox[slot][1][1] = bb.mx.y;
-        bn.bbox[slot][1][2] = bb.mx.z;
-    };
-    fill_child(0, sw[sw_node.left ].aabb);
-    fill_child(1, sw[sw_node.right].aabb);
-
-    // Slots 2 and 3: degenerate AABB (guaranteed miss, min > max)
-    for (int s = 2; s < 4; s++) {
-        bn.bbox[s][0][0] = bn.bbox[s][0][1] = bn.bbox[s][0][2] =  1e30f;
-        bn.bbox[s][1][0] = bn.bbox[s][1][1] = bn.bbox[s][1][2] = -1e30f;
+    for (int i = 0; i < nc; i++) {
+        const AABB &bb = sw[children[i]].aabb;
+        bn.bbox[i][0][0] = bb.mn.x;
+        bn.bbox[i][0][1] = bb.mn.y;
+        bn.bbox[i][0][2] = bb.mn.z;
+        bn.bbox[i][1][0] = bb.mx.x;
+        bn.bbox[i][1][1] = bb.mx.y;
+        bn.bbox[i][1][2] = bb.mx.z;
+        bn.child[i] = child_ptrs[i];
     }
-
-    bn.child[0] = c0;
-    bn.child[1] = c1;
-    bn.child[2] = HW_NODE_INVALID;
-    bn.child[3] = HW_NODE_INVALID;
+    // Unused slots: degenerate AABB (guaranteed miss) + INVALID pointer
+    for (int i = nc; i < 4; i++) {
+        bn.bbox[i][0][0] = bn.bbox[i][0][1] = bn.bbox[i][0][2] =  1e30f;
+        bn.bbox[i][1][0] = bn.bbox[i][1][1] = bn.bbox[i][1][2] = -1e30f;
+        bn.child[i] = HW_NODE_INVALID;
+    }
 
     uint32_t byte_off = (uint32_t)(bi * 128);
     return hw_ptr(byte_off, HW_NODE_BOX32);
