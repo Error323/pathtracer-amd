@@ -113,7 +113,15 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
         const Material &mat = mats[hit.mat_id];
 
         float3 n = hit.normal;
-        if (dot(n, ray.dir) > 0) n = -n;
+        bool back_face = dot(n, ray.dir) > 0;
+
+        // Opaque back-faces are transparent (see through walls from outside)
+        if (back_face && (mat.type == MAT_DIFFUSE || mat.type == MAT_LIGHT)) {
+            ray = make_ray(ray.origin + ray.dir * (hit.t + 1e-4f), ray.dir);
+            continue;
+        }
+
+        if (back_face) n = -n;
 
         float3 hit_pos = ray.origin + ray.dir * hit.t;
 
