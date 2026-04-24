@@ -55,7 +55,8 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     if (t < 1e-4f || t >= t_max) return false;
 
     hit.t = t;
-    hit.normal = normalize(cross(e1, e2));
+    float w = 1.0f - u - v;
+    hit.normal = normalize(tri.n0 * w + tri.n1 * u + tri.n2 * v);
     hit.mat_id = tri.mat_id;
     return true;
 }

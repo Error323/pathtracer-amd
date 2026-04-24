@@ -82,7 +82,17 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
     cam.get_axes(fwd, right, up);
     float3 dir = normalize(fwd + right * (u * aspect * half_h) + up * (v * half_h));
 
-    Ray ray = make_ray(cam.pos, dir);
+    Ray ray;
+    if (cam.aperture > 0.f) {
+        // Thin-lens DOF: jitter origin on disk, converge at focal plane
+        float r = sqrtf(rng.next()) * cam.aperture;
+        float theta = 2.0f * M_PI * rng.next();
+        float3 lens_offset = right * (r * cosf(theta)) + up * (r * sinf(theta));
+        float3 focus_point = cam.pos + dir * (cam.focus_dist / dot(dir, fwd));
+        ray = make_ray(cam.pos + lens_offset, normalize(focus_point - cam.pos - lens_offset));
+    } else {
+        ray = make_ray(cam.pos, dir);
+    }
 
     float3 throughput = make_float3(1, 1, 1);
     float3 color = make_float3(0, 0, 0);
@@ -120,20 +130,21 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
             throughput = vmul(throughput, mat.albedo);
             ray = make_ray(hit_pos + n * 1e-4f, new_dir);
         } else if (mat.type == MAT_GLASS) {
+            // n is already flipped to face the incoming ray (line above).
+            // Use it directly for refract/reflect — no second flip needed.
             float ior = 1.5f;
             bool entering = dot(ray.dir, hit.normal) < 0;
-            float3 nl = entering ? n : -n;
             float eta = entering ? (1.0f / ior) : ior;
 
             float3 refracted;
-            float cos_theta = fminf(fabsf(dot(ray.dir, nl)), 1.0f);
+            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
             float fresnel = schlick(cos_theta, ior);
 
-            if (!refract(ray.dir, nl, eta, refracted) || rng.next() < fresnel) {
-                float3 new_dir = reflect(ray.dir, nl);
-                ray = make_ray(hit_pos + nl * 1e-4f, new_dir);
+            if (!refract(ray.dir, n, eta, refracted) || rng.next() < fresnel) {
+                float3 new_dir = reflect(ray.dir, n);
+                ray = make_ray(hit_pos + n * 1e-4f, new_dir);
             } else {
-                ray = make_ray(hit_pos - nl * 1e-4f, normalize(refracted));
+                ray = make_ray(hit_pos - n * 1e-4f, normalize(refracted));
             }
             throughput = vmul(throughput, mat.albedo);
         }

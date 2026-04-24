@@ -62,20 +62,17 @@ int main(int /*argc*/, char ** /*argv*/) {
     int num_box_tris = 0, num_mats = 0;
     build_cornell_box(scratch, box_tris, num_box_tris, h_mats, num_mats);
 
-    // Load Stanford Dragon (optional — skip gracefully if file not found)
+    // Glass dragon
     Triangle *dragon_tris = nullptr;
     int num_dragon_tris = 0;
-    bool has_dragon = load_obj(scratch, "models/dragon.obj", dragon_tris, num_dragon_tris, 0);
-    if (has_dragon) {
-        // y offset = -y_min * scale = 0.283 * 3 = 0.849 to sit on floor
-        transform_obj(dragon_tris, num_dragon_tris, 3.0f, make_float3(2.78f, 0.849f, -2.78f));
-    }
+    load_obj(scratch, "models/dragon.obj", dragon_tris, num_dragon_tris, 5);
+    // Rotate 80° around Y, scale 4x, center in box, lift slightly above floor
+    transform_obj(dragon_tris, num_dragon_tris, 4.0f, make_float3(2.78f, 1.6f, -2.78f), 80.f);
 
     int num_tris = num_box_tris + num_dragon_tris;
     Triangle *h_tris = ArenaPush<Triangle>(scratch, num_tris);
     memcpy(h_tris, box_tris, num_box_tris * sizeof(Triangle));
-    if (has_dragon)
-        memcpy(h_tris + num_box_tris, dragon_tris, num_dragon_tris * sizeof(Triangle));
+    memcpy(h_tris + num_box_tris, dragon_tris, num_dragon_tris * sizeof(Triangle));
 
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
@@ -170,10 +167,12 @@ int main(int /*argc*/, char ** /*argv*/) {
 
     // --- Camera ---
     Camera cam = {};
-    cam.pos = make_float3(2.78f, 2.78f, 2.0f);
+    cam.pos = make_float3(2.78f, 1.72f, 2.0f);
     cam.yaw = 0;
     cam.pitch = 0;
     cam.fov = 60.0f * M_PI / 180.0f;
+    cam.aperture = 0.f;       // pinhole by default
+    cam.focus_dist = 5.0f;
     Camera prev_cam = cam;
 
     // --- Input state ---
@@ -209,6 +208,11 @@ int main(int /*argc*/, char ** /*argv*/) {
                 }
                 if (ev.key.scancode == SDL_SCANCODE_F1)
                     show_debug = !show_debug;
+                if (ev.key.scancode == SDL_SCANCODE_F2) {
+                    cam.aperture = cam.aperture > 0.f ? 0.f : 0.05f;
+                    printf("DOF %s (aperture=%.3f, focus=%.1f)\n",
+                           cam.aperture > 0.f ? "ON" : "OFF", cam.aperture, cam.focus_dist);
+                }
                 keys[ev.key.scancode] = true;
                 break;
             case SDL_EVENT_KEY_UP:
@@ -250,7 +254,8 @@ int main(int /*argc*/, char ** /*argv*/) {
         // Reset accumulation if camera moved
         bool cam_moved = (cam.pos.x != prev_cam.pos.x || cam.pos.y != prev_cam.pos.y ||
                           cam.pos.z != prev_cam.pos.z || cam.yaw != prev_cam.yaw ||
-                          cam.pitch != prev_cam.pitch);
+                          cam.pitch != prev_cam.pitch || cam.aperture != prev_cam.aperture ||
+                          cam.focus_dist != prev_cam.focus_dist);
         if (cam_moved) {
             HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
             frame = 0;
@@ -311,6 +316,8 @@ int main(int /*argc*/, char ** /*argv*/) {
             SDL_RenderDebugText(renderer, 10, 42, line);
             snprintf(line, sizeof(line), "tri hits:  %u", h_tri_hits);
             SDL_RenderDebugText(renderer, 10, 58, line);
+            snprintf(line, sizeof(line), "cam pos:   %.2f %.2f %.2f", cam.pos.x, cam.pos.y, cam.pos.z);
+            SDL_RenderDebugText(renderer, 10, 74, line);
         }
 
         SDL_RenderPresent(renderer);

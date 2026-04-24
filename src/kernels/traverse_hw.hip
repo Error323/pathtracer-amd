@@ -97,9 +97,18 @@ __device__ inline bool hw_bvh_traverse(
                     tmax  = t;   // tighten ray extent — culls farther hits
 
                     const Triangle &tri = tris[r2];
+                    // Recompute barycentrics for smooth normal interpolation
                     float3 e1 = tri.v1 - tri.v0;
                     float3 e2 = tri.v2 - tri.v0;
-                    hit.normal = normalize(cross(e1, e2));
+                    float3 h = cross(ray.dir, e2);
+                    float a = dot(e1, h);
+                    float f = 1.0f / a;
+                    float3 s = ray.origin - tri.v0;
+                    float bary_u = f * dot(s, h);
+                    float3 q = cross(s, e1);
+                    float bary_v = f * dot(ray.dir, q);
+                    float bary_w = 1.0f - bary_u - bary_v;
+                    hit.normal = normalize(tri.n0 * bary_w + tri.n1 * bary_u + tri.n2 * bary_v);
                     hit.mat_id = tri.mat_id;
                     found = true;
                 }
