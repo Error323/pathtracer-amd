@@ -13,6 +13,10 @@
 #include "bvh.h"
 #include "bvh_hw.h"
 #include "loader.h"
+#include "scene_cornell.h"
+#include "scene_dragon.h"
+#include "scene_sponza.h"
+#include "scene_sanmiguel.h"
 #include "kernels/pathtrace.hip"
 
 #define HIP_CHECK(call) do {                                       \
@@ -58,22 +62,15 @@ int main(int /*argc*/, char ** /*argv*/) {
     Arena *scratch   = ArenaAlloc(GiB(1),  MiB(4));    // scene + BVH data, freed after GPU upload
 
     // --- Build scene ---
-    Triangle *box_tris = nullptr;
-    Material *h_mats = nullptr;
-    int num_box_tris = 0, num_mats = 0;
-    build_cornell_box(scratch, box_tris, num_box_tris, h_mats, num_mats);
+    //Scene scene = build_scene_cornell(scratch);
+    //Scene scene = build_scene_dragon(scratch);
+    //Scene scene = build_scene_sponza(scratch);
+    Scene scene = build_scene_sanmiguel(scratch);
 
-    // Glass dragon
-    Triangle *dragon_tris = nullptr;
-    int num_dragon_tris = 0;
-    load_obj(scratch, "models/dragon.obj", dragon_tris, num_dragon_tris, 5);
-    // Rotate 80° around Y, scale 4x, center in box, lift slightly above floor
-    transform_obj(dragon_tris, num_dragon_tris, 4.0f, make_float3(2.78f, 1.6f, -2.78f), 80.f);
-
-    int num_tris = num_box_tris + num_dragon_tris;
-    Triangle *h_tris = ArenaPush<Triangle>(scratch, num_tris);
-    memcpy(h_tris, box_tris, num_box_tris * sizeof(Triangle));
-    memcpy(h_tris + num_box_tris, dragon_tris, num_dragon_tris * sizeof(Triangle));
+    Triangle *h_tris  = scene.tris;
+    int       num_tris = scene.num_tris;
+    Material *h_mats  = scene.mats;
+    int       num_mats = scene.num_mats;
 
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
@@ -207,13 +204,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     bool show_debug = true;
 
     // --- Camera ---
-    Camera cam = {};
-    cam.pos = make_float3(2.78f, 1.72f, 2.0f);
-    cam.yaw = 0;
-    cam.pitch = 0;
-    cam.fov = 60.0f * M_PI / 180.0f;
-    cam.aperture = 0.f;       // pinhole by default
-    cam.focus_dist = 5.0f;
+    Camera cam = scene.cam;
     Camera prev_cam = cam;
 
     // --- Input state ---
@@ -258,6 +249,8 @@ int main(int /*argc*/, char ** /*argv*/) {
                     printf("DOF %s (aperture=%.3f, focus=%.1f)\n",
                            cam.aperture > 0.f ? "ON" : "OFF", cam.aperture, cam.focus_dist);
                 }
+                if (ev.key.scancode == SDL_SCANCODE_R)
+                    cam = scene.cam;
                 keys[ev.key.scancode] = true;
                 break;
             case SDL_EVENT_KEY_UP:

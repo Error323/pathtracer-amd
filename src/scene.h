@@ -49,6 +49,15 @@ struct Camera {
     }
 };
 
+// Scene description returned by build_scene functions
+struct Scene {
+    Triangle *tris;
+    int       num_tris;
+    Material *mats;
+    int       num_mats;
+    Camera    cam;  // initial camera
+};
+
 // Helper: add a quad as 2 triangles
 static inline void add_quad(Triangle *tris, int &count,
                              float3 a, float3 b, float3 c, float3 d, uint32_t mat) {

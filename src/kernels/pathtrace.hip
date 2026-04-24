@@ -112,10 +112,24 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         for (int bounce = 0; bounce < max_bounces; bounce++) {
             HitInfo hit;
 #ifdef USE_HW_RT
-            if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit, local_box, local_tri)) break;
+            if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit, local_box, local_tri)) {
 #else
-            if (!bvh_traverse(ray, nodes, num_nodes, tris, hit, local_box, local_tri)) break;
+            if (!bvh_traverse(ray, nodes, num_nodes, tris, hit, local_box, local_tri)) {
 #endif
+                // Sky: blue gradient above horizon, dark ground below
+                float up = ray.dir.y;
+                float3 sky;
+                if (up > 0.f) {
+                    // Above horizon: dim warm → blue
+                    sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - up)
+                        + make_float3(0.1f, 0.2f, 0.4f) * up;
+                } else {
+                    // Below horizon: dark ground
+                    sky = make_float3(0.05f, 0.05f, 0.05f);
+                }
+                color += vmul(throughput, sky);
+                break;
+            }
 
             const Material& mat = mats[hit.mat_id];
 
@@ -215,6 +229,11 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             }
         }
 
+        // Clamp per-sample color to prevent fireflies
+        constexpr float MAX_SAMPLE = 10.f;
+        color.x = fminf(color.x, MAX_SAMPLE);
+        color.y = fminf(color.y, MAX_SAMPLE);
+        color.z = fminf(color.z, MAX_SAMPLE);
         color_sum = color_sum + color;
     }
 
