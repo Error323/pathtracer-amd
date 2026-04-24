@@ -183,7 +183,7 @@ struct HWBvh {
     HWBvhStats stats;
 };
 
-static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int num_sw_nodes,
+static HWBvh build_hw_bvh(const BVHNode *sw_nodes, int /*num_sw_nodes*/,
                            const Triangle *tris, int num_tris) {
     if (num_tris == 0) return {};
 

@@ -60,7 +60,7 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     return true;
 }
 
-__device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int num_nodes,
+__device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int /*num_nodes*/,
                                      const Triangle *tris, HitInfo &hit,
                                      int &box_hits, int &tri_hits) {
     hit.t = FLT_MAX;

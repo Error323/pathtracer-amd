@@ -22,7 +22,7 @@
     }                                                              \
 } while(0)
 
-int main(int argc, char **argv) {
+int main(int /*argc*/, char ** /*argv*/) {
     constexpr int WIDTH = 1280;
     constexpr int HEIGHT = 720;
 
@@ -135,7 +135,7 @@ int main(int argc, char **argv) {
     uint32_t hw_root_ptr = h_hw_bvh.root_ptr;
     printf("HW BVH: gpu_addr=0x%llx root_ptr=0x%x size=%zu bytes\n",
            (unsigned long long)bvh_gpu_addr, hw_root_ptr, h_hw_bvh.size);
-    HWBvhStats bvh_stats = h_hw_bvh.stats;
+    (void)h_hw_bvh.stats;  // available for future overlay use
     free(h_hw_bvh.data);
 #else
     // --- Upload to GPU ---

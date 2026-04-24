@@ -62,6 +62,9 @@ __global__ void pathtrace_kernel(float4 *accum, uint32_t *framebuffer,
 #endif
                                  , uint32_t *box_hit_count, uint32_t *tri_hit_count
                                  ) {
+#ifdef USE_HW_RT
+    (void)num_tris; (void)nodes; (void)num_nodes;  // only used in SW path
+#endif
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;

@@ -1,8 +1,8 @@
 HIPCC       = hipcc
 ARCH        = --offload-arch=gfx1101
-CFLAGS      = -std=c++17 $(ARCH)
-CFLAGS_REL  = $(CFLAGS) -O2 -march=native
-CFLAGS_DBG  = $(CFLAGS) -Og
+CFLAGS      = -march=native -std=c++17 -WCL4 -Werror -Wno-unused-function
+CFLAGS_REL  = $(CFLAGS) $(ARCH) -O2
+CFLAGS_DBG  = $(CFLAGS) $(ARCH) -Og
 SDL_FLAGS   = $(shell pkg-config --cflags --libs sdl3)
 
 all: pathtracer pathtracer-dbg
