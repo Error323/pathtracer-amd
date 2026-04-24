@@ -187,6 +187,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     oidn_filter.setImage("normal", oidn_normal, oidn::Format::Float3, WIDTH, HEIGHT);
     oidn_filter.setImage("output", oidn_output, oidn::Format::Float3, WIDTH, HEIGHT);
     oidn_filter.set("hdr", true);
+    oidn_filter.set("cleanAux", true);  // albedo/normal are noise-free first-hit data
     oidn_filter.commit();
     // Warmup: first execute triggers JIT compilation of HIP kernels
     oidn_filter.executeAsync();
