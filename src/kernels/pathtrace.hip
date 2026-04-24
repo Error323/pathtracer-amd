@@ -85,7 +85,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     int local_box = 0, local_tri = 0;
     int idx = y * width + x;
 
-    constexpr int SAMPLES_PER_PIXEL = 2;
+    constexpr int SAMPLES_PER_PIXEL = 1;
     // max_bounces passed as kernel arg (lower when denoiser is active)
     float3 color_sum = make_float3(0.f, 0.f, 0.f);
 
