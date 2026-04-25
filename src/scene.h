@@ -40,13 +40,46 @@ struct Camera {
     }
 };
 
-// Scene description returned by build_scene functions
-struct Scene {
+// A mesh is a set of triangles with a prebuilt HW BVH (in model-local space).
+// Multiple instances can reference the same mesh with different transforms.
+struct Mesh {
     Triangle *tris;
     int       num_tris;
-    Material *mats;
-    int       num_mats;
-    Camera    cam;  // initial camera
+    // HW BVH (filled by build pipeline, not by scene builder)
+    uint8_t  *hw_bvh_data;
+    size_t    hw_bvh_size;
+    uint32_t  hw_root_ptr;
+    // GPU pointers (filled after upload)
+    Triangle *d_tris;
+    uint8_t  *d_hw_bvh;
+    uint32_t  hw_desc_raw[4];  // stored as raw u32 to avoid uint4 alignment issues in arenas
+};
+
+// GPU-side instance: transform + BVH pointers. Passed to kernel as an array.
+struct Instance {
+    float4x4         world_to_model;   // ray transform (inverse of model_to_world)
+    float4x4         model_to_world;   // normal transform (via transpose in mul_normal)
+    uint4            bvh_desc;
+    uint32_t         bvh_root;
+    uint32_t         mat_offset;       // added to tri.mat_id for per-instance materials
+    const Triangle  *d_tris;           // GPU pointer to this mesh's triangles
+};
+
+// Scene description returned by build_scene functions
+struct Scene {
+    Mesh     *meshes;
+    int       num_meshes;
+    // Per-instance: mesh index + transform (CPU-side, used to build GPU Instance array)
+    struct InstanceDesc {
+        int      mesh_idx;
+        float4x4 model_to_world;
+        uint32_t mat_offset;
+    };
+    InstanceDesc *instances;
+    int           num_instances;
+    Material     *mats;
+    int           num_mats;
+    Camera        cam;
 };
 
 // Helper: add a quad as 2 triangles

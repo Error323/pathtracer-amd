@@ -13,6 +13,11 @@ static Scene build_scene_sponza(Arena *arena) {
     s.mats[1] = {make_float3(1, 0.95f, 0.8f), make_float3(500, 475, 375), MAT_LIGHT};  // sun
     s.mats[2] = {make_float3(0.15f, 0.2f, 0.6f), make_float3(0,0,0), MAT_DIFFUSE};
 
+    // --- Single mesh: sponza + light + dragon (all pre-transformed, world space) ---
+    s.num_meshes = 1;
+    s.meshes = ArenaPush<Mesh>(arena, s.num_meshes);
+    memset(s.meshes, 0, s.num_meshes * sizeof(Mesh));
+
     // Load sponza — scale to ~5.5 units, center and place on floor
     // Raw bounds: x[-1921, 1800] y[-126, 1429] z[-1183, 1105]
     Triangle *sponza_tris = nullptr;
@@ -38,13 +43,21 @@ static Scene build_scene_sponza(Arena *arena) {
     // Scale to fit atrium, rotate to face down the aisle, sit just above floor
     transform_obj(dragon_tris, num_dragon, 0.15f, make_float3(2.78f, 0.24f, -2.78f), 80.f);
 
-    // Merge
-    s.num_tris = num_sponza + num_light + num_dragon;
-    s.tris = ArenaPush<Triangle>(arena, s.num_tris);
+    // Merge into mesh 0
+    Mesh &mesh = s.meshes[0];
+    mesh.num_tris = num_sponza + num_light + num_dragon;
+    mesh.tris = ArenaPush<Triangle>(arena, mesh.num_tris);
     int off = 0;
-    memcpy(s.tris + off, sponza_tris, num_sponza * sizeof(Triangle)); off += num_sponza;
-    memcpy(s.tris + off, light_tris, num_light * sizeof(Triangle)); off += num_light;
-    memcpy(s.tris + off, dragon_tris, num_dragon * sizeof(Triangle));
+    memcpy(mesh.tris + off, sponza_tris, num_sponza * sizeof(Triangle)); off += num_sponza;
+    memcpy(mesh.tris + off, light_tris, num_light * sizeof(Triangle)); off += num_light;
+    memcpy(mesh.tris + off, dragon_tris, num_dragon * sizeof(Triangle));
+
+    // --- Instance: single mesh at identity ---
+    s.num_instances = 1;
+    s.instances = ArenaPush<Scene::InstanceDesc>(arena, s.num_instances);
+    s.instances[0].mesh_idx = 0;
+    s.instances[0].model_to_world = mat4_identity();
+    s.instances[0].mat_offset = 0;
 
     // Camera inside the atrium at ground level
     s.cam.pos = make_float3(2.78f, 0.6f, -2.78f);

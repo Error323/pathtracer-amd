@@ -12,6 +12,11 @@ static Scene build_scene_sanmiguel(Arena *arena) {
     s.mats[0] = {make_float3(0.55f, 0.53f, 0.50f), make_float3(0,0,0), MAT_DIFFUSE};  // warm grey
     s.mats[1] = {make_float3(1, 0.95f, 0.8f), make_float3(300, 285, 225), MAT_LIGHT};  // sun
 
+    // --- Single mesh: san miguel + light (all pre-transformed, world space) ---
+    s.num_meshes = 1;
+    s.meshes = ArenaPush<Mesh>(arena, s.num_meshes);
+    memset(s.meshes, 0, s.num_meshes * sizeof(Mesh));
+
     // Load san miguel — scale to ~5.5 units width, center
     // Raw bounds: x[-22.3, 46.8] (69.0) y[-0.3, 14.6] (14.9) z[-12.0, 14.9] (27.0)
     Triangle *mesh_tris = nullptr;
@@ -31,11 +36,19 @@ static Scene build_scene_sanmiguel(Arena *arena) {
         make_float3(5.0f, 6.0f, -2.0f), make_float3(5.0f, 6.0f, -2.3f),
         make_float3(5.2f, 5.5f, -2.3f), make_float3(5.2f, 5.5f, -2.0f), 1);
 
-    // Merge
-    s.num_tris = num_mesh + num_light;
-    s.tris = ArenaPush<Triangle>(arena, s.num_tris);
-    memcpy(s.tris, mesh_tris, num_mesh * sizeof(Triangle));
-    memcpy(s.tris + num_mesh, light_tris, num_light * sizeof(Triangle));
+    // Merge into mesh 0
+    Mesh &m = s.meshes[0];
+    m.num_tris = num_mesh + num_light;
+    m.tris = ArenaPush<Triangle>(arena, m.num_tris);
+    memcpy(m.tris, mesh_tris, num_mesh * sizeof(Triangle));
+    memcpy(m.tris + num_mesh, light_tris, num_light * sizeof(Triangle));
+
+    // --- Instance: single mesh at identity ---
+    s.num_instances = 1;
+    s.instances = ArenaPush<Scene::InstanceDesc>(arena, s.num_instances);
+    s.instances[0].mesh_idx = 0;
+    s.instances[0].model_to_world = mat4_identity();
+    s.instances[0].mat_offset = 0;
 
     // Camera: in the courtyard looking inward
     s.cam.pos = make_float3(2.78f, 0.5f, -1.5f);

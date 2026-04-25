@@ -67,88 +67,84 @@ int main(int /*argc*/, char ** /*argv*/) {
     //Scene scene = build_scene_sponza(scratch);
     //Scene scene = build_scene_sanmiguel(scratch);
 
-    Triangle *h_tris  = scene.tris;
-    int       num_tris = scene.num_tris;
-    Material *h_mats  = scene.mats;
-    int       num_mats = scene.num_mats;
+    printf("Scene: %d meshes, %d instances, %d materials\n",
+           scene.num_meshes, scene.num_instances, scene.num_mats);
 
-    printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
+    // --- Build BVH per mesh and upload ---
+    for (int mi = 0; mi < scene.num_meshes; mi++) {
+        Mesh &m = scene.meshes[mi];
+        printf("  Mesh %d: building BVH for %d tris...\n", mi, m.num_tris);
+        fflush(stdout);
+        BVHNode *sw_nodes = nullptr;
+        int num_sw = 0;
+        build_bvh(scratch, m.tris, m.num_tris, sw_nodes, num_sw);
+        printf("  Mesh %d: SW BVH done (%d nodes), building HW BVH...\n", mi, num_sw);
+        fflush(stdout);
+        HWBvh hw = build_hw_bvh(scratch, sw_nodes, num_sw, m.tris, m.num_tris);
+        m.hw_bvh_data = hw.data;
+        m.hw_bvh_size = hw.size;
+        m.hw_root_ptr = hw.root_ptr;
 
-    // NEE disabled on this branch — pure unbiased sampling
+        // Upload triangles and HW BVH to GPU
+        printf("  Mesh %d: uploading %d tris + %zu bytes BVH to GPU...\n", mi, m.num_tris, hw.size);
+        fflush(stdout);
+        HIP_CHECK(hipMalloc(&m.d_tris, m.num_tris * sizeof(Triangle)));
+        printf("  Mesh %d: d_tris allocated\n", mi); fflush(stdout);
+        HIP_CHECK(hipMalloc(&m.d_hw_bvh, hw.size));
+        printf("  Mesh %d: d_hw_bvh allocated\n", mi); fflush(stdout);
+        printf("  Mesh %d: hipMemcpy tris (src=%p, dst=%p, %zu bytes)...\n",
+               mi, (void*)m.tris, (void*)m.d_tris, m.num_tris * sizeof(Triangle)); fflush(stdout);
+        HIP_CHECK(hipMemcpy(m.d_tris, m.tris, m.num_tris * sizeof(Triangle), hipMemcpyHostToDevice));
+        printf("  Mesh %d: tris copied\n", mi); fflush(stdout);
+        HIP_CHECK(hipMemcpy(m.d_hw_bvh, hw.data, hw.size, hipMemcpyHostToDevice));
+        printf("  Mesh %d: BVH copied\n", mi); fflush(stdout);
 
-    // --- Build software BVH (used for HW BVH construction; nodes not needed at runtime) ---
-    BVHNode *h_nodes = nullptr;
-    int num_nodes = 0;
-    build_bvh(scratch, h_tris, num_tris, h_nodes, num_nodes);
-    printf("BVH: %d nodes\n", num_nodes);
+        // Build BVH resource descriptor
+        printf("  Mesh %d: building descriptor (d_hw_bvh=%p)...\n", mi, (void*)m.d_hw_bvh); fflush(stdout);
+        uint64_t gpu_addr = (uint64_t)(uintptr_t)m.d_hw_bvh;
+        uint64_t size_m1 = (hw.size / 8) - 1;
+        printf("  Mesh %d: gpu_addr=0x%llx size_m1=%llu\n", mi, (unsigned long long)gpu_addr, (unsigned long long)size_m1); fflush(stdout);
+        uint32_t desc_raw[4];
+        make_bvh_descriptor(gpu_addr, size_m1, desc_raw);
+        printf("  Mesh %d: descriptor built\n", mi); fflush(stdout);
+        memcpy(m.hw_desc_raw, desc_raw, sizeof(desc_raw));
+        printf("  Mesh %d: hw_desc assigned\n", mi); fflush(stdout);
 
-#ifdef USE_HW_RT
-    // --- Build hardware BVH ---
-    HWBvh h_hw_bvh = build_hw_bvh(scratch, h_nodes, num_nodes, h_tris, num_tris);
-
-    // Debug: dump root box node and first triangle node
-    {
-        HWBoxNode *root = (HWBoxNode *)h_hw_bvh.data;
-        printf("Root box node (bi=0):\n");
-        printf("  child[0]=0x%08x child[1]=0x%08x child[2]=0x%08x child[3]=0x%08x\n",
-               root->child[0], root->child[1], root->child[2], root->child[3]);
-        printf("  bbox[0] min=(%g,%g,%g) max=(%g,%g,%g)\n",
-               root->bbox[0][0][0], root->bbox[0][0][1], root->bbox[0][0][2],
-               root->bbox[0][1][0], root->bbox[0][1][1], root->bbox[0][1][2]);
-        printf("  bbox[1] min=(%g,%g,%g) max=(%g,%g,%g)\n",
-               root->bbox[1][0][0], root->bbox[1][0][1], root->bbox[1][0][2],
-               root->bbox[1][1][0], root->bbox[1][1][1], root->bbox[1][1][2]);
-
-        int n_internal = h_hw_bvh.num_box;
-        HWTriNode *tri0 = (HWTriNode *)(h_hw_bvh.data + n_internal * 128);
-        printf("Triangle node 0 (byte off=%d):\n", n_internal * 128);
-        printf("  v0=(%g,%g,%g) v1=(%g,%g,%g) v2=(%g,%g,%g) tri_id=%u\n",
-               tri0->v0[0], tri0->v0[1], tri0->v0[2],
-               tri0->v1[0], tri0->v1[1], tri0->v1[2],
-               tri0->v2[0], tri0->v2[1], tri0->v2[2],
-               tri0->tri_id);
+        printf("  Mesh %d: %d tris, BVH %zu bytes\n", mi, m.num_tris, hw.size);
     }
 
-    // --- Upload to GPU ---
-    Triangle *d_tris = nullptr;
-    Material *d_mats = nullptr;
-    BVHNode  *d_nodes = nullptr;  // not used at runtime in HW RT mode, but keep for now
-    uint8_t  *d_hw_bvh = nullptr;
-    HIP_CHECK(hipMalloc(&d_tris,   num_tris * sizeof(Triangle)));
-    HIP_CHECK(hipMalloc(&d_mats,   num_mats * sizeof(Material)));
-    HIP_CHECK(hipMalloc(&d_nodes,  num_nodes * sizeof(BVHNode)));
-    HIP_CHECK(hipMalloc(&d_hw_bvh, h_hw_bvh.size));
-    HIP_CHECK(hipMemcpy(d_tris,   h_tris,          num_tris  * sizeof(Triangle),   hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_mats,   h_mats,          num_mats  * sizeof(Material),   hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_nodes,  h_nodes,         num_nodes * sizeof(BVHNode),    hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_hw_bvh, h_hw_bvh.data,  h_hw_bvh.size,                  hipMemcpyHostToDevice));
+    // --- Build GPU instance array ---
+    Instance *h_instances = ArenaPush<Instance>(scratch, scene.num_instances);
+    for (int ii = 0; ii < scene.num_instances; ii++) {
+        const Scene::InstanceDesc &desc = scene.instances[ii];
+        Mesh &m = scene.meshes[desc.mesh_idx];
+        Instance &inst = h_instances[ii];
+        inst.model_to_world = desc.model_to_world;
+        inst.world_to_model = mat4_inverse(desc.model_to_world);
+        inst.bvh_desc  = make_uint4(m.hw_desc_raw[0], m.hw_desc_raw[1], m.hw_desc_raw[2], m.hw_desc_raw[3]);
+        inst.bvh_root  = m.hw_root_ptr;
+        inst.mat_offset = desc.mat_offset;
+        inst.d_tris    = m.d_tris;  // GPU pointer
+    }
 
-    // Build resource descriptor using GPU address of BVH buffer
-    uint64_t bvh_gpu_addr = (uint64_t)(uintptr_t)d_hw_bvh;
-    // Size field = number of 8-byte units in the BVH buffer minus 1.
-    // Using count of BVH nodes was wrong: triangle node ptrs (min 499) all
-    // exceeded the old value (62), causing the hardware to reject every hit.
-    uint64_t num_nodes_m1 = (h_hw_bvh.size / 8) - 1;
-    uint32_t hw_desc_raw[4];
-    make_bvh_descriptor(bvh_gpu_addr, num_nodes_m1, hw_desc_raw);
-    uint4 hw_desc = make_uint4(hw_desc_raw[0], hw_desc_raw[1], hw_desc_raw[2], hw_desc_raw[3]);
-    uint32_t hw_root_ptr = h_hw_bvh.root_ptr;
-    printf("HW BVH: gpu_addr=0x%llx root_ptr=0x%x size=%zu bytes\n",
-           (unsigned long long)bvh_gpu_addr, hw_root_ptr, h_hw_bvh.size);
-    (void)h_hw_bvh.stats;  // available for future overlay use
-    ArenaFree(scratch);  // all CPU-side scene + BVH data released at once
-#else
-    // --- Upload to GPU ---
-    Triangle *d_tris = nullptr;
+    Instance *d_instances = nullptr;
+    HIP_CHECK(hipMalloc(&d_instances, scene.num_instances * sizeof(Instance)));
+    HIP_CHECK(hipMemcpy(d_instances, h_instances, scene.num_instances * sizeof(Instance), hipMemcpyHostToDevice));
+    int num_instances = scene.num_instances;
+
+    // Upload materials
     Material *d_mats = nullptr;
-    BVHNode  *d_nodes = nullptr;
-    HIP_CHECK(hipMalloc(&d_tris,  num_tris  * sizeof(Triangle)));
-    HIP_CHECK(hipMalloc(&d_mats,  num_mats  * sizeof(Material)));
-    HIP_CHECK(hipMalloc(&d_nodes, num_nodes * sizeof(BVHNode)));
-    HIP_CHECK(hipMemcpy(d_tris,  h_tris,  num_tris  * sizeof(Triangle), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_mats,  h_mats,  num_mats  * sizeof(Material), hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_nodes, h_nodes, num_nodes * sizeof(BVHNode),  hipMemcpyHostToDevice));
-#endif
+    HIP_CHECK(hipMalloc(&d_mats, scene.num_mats * sizeof(Material)));
+    HIP_CHECK(hipMemcpy(d_mats, scene.mats, scene.num_mats * sizeof(Material), hipMemcpyHostToDevice));
+
+    // Save GPU pointers before freeing arena (scene.meshes lives in scratch)
+    int num_meshes = scene.num_meshes;
+    struct { Triangle *d_tris; uint8_t *d_hw_bvh; } mesh_gpu[16];
+    for (int mi = 0; mi < num_meshes && mi < 16; mi++) {
+        mesh_gpu[mi].d_tris = scene.meshes[mi].d_tris;
+        mesh_gpu[mi].d_hw_bvh = scene.meshes[mi].d_hw_bvh;
+    }
+    ArenaFree(scratch);
 
     // --- Framebuffer + accumulation buffer ---
     uint32_t *d_framebuffer = nullptr;
@@ -300,13 +296,10 @@ int main(int /*argc*/, char ** /*argv*/) {
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
-            cam, d_tris, num_tris, d_nodes, num_nodes, d_mats,
-            d_albedo, d_normal
-#ifdef USE_HW_RT
-            , hw_root_ptr, hw_desc
-#endif
-            , d_box_hits, d_tri_hits
-            , denoiser_active ? 4 : 8
+            cam, d_mats, d_instances, num_instances,
+            d_albedo, d_normal,
+            d_box_hits, d_tri_hits,
+            denoiser_active ? 4 : 8
             );
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {
@@ -383,12 +376,12 @@ int main(int /*argc*/, char ** /*argv*/) {
     HIP_CHECK(hipFree(d_tri_hits));
     HIP_CHECK(hipFree(d_albedo));
     HIP_CHECK(hipFree(d_normal));
-    HIP_CHECK(hipFree(d_tris));
+    for (int mi = 0; mi < num_meshes; mi++) {
+        HIP_CHECK(hipFree(mesh_gpu[mi].d_tris));
+        HIP_CHECK(hipFree(mesh_gpu[mi].d_hw_bvh));
+    }
+    HIP_CHECK(hipFree(d_instances));
     HIP_CHECK(hipFree(d_mats));
-    HIP_CHECK(hipFree(d_nodes));
-#ifdef USE_HW_RT
-    HIP_CHECK(hipFree(d_hw_bvh));
-#endif
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

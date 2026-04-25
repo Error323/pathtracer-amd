@@ -6,6 +6,7 @@
 #ifdef USE_HW_RT
 #include "traverse_hw.hip"
 #endif
+#include <cfloat>
 
 // RNG: PCG hash
 
@@ -51,19 +52,50 @@ sample_hemisphere_cosine(float3 n, RNG& rng) {
     return b1 * x + b2 * y + n * z;
 }
 
-// Path tracing kernel — unbiased Monte Carlo, 1 spp/frame
+// Trace a ray against all instances, return closest hit in world space
+__device__ inline bool
+trace_scene(const Ray& ray, const Instance* instances, int num_instances,
+            const Material* /*mats*/, HitInfo& hit, int& local_box, int& local_tri) {
+    hit.t = FLT_MAX;
+    bool found = false;
+
+    for (int inst = 0; inst < num_instances; inst++) {
+        const Instance& i = instances[inst];
+
+        // Transform ray to model-local space
+        float3 local_origin  = mul_point(i.world_to_model, ray.origin);
+        float3 local_dir_raw = mul_dir(i.world_to_model, ray.dir);
+        float dir_scale = length(local_dir_raw);
+        if (dir_scale < 1e-8f) continue;
+        Ray local_ray = make_ray(local_origin, local_dir_raw * (1.f / dir_scale));
+
+        HitInfo local_hit;
+#ifdef USE_HW_RT
+        if (hw_bvh_traverse(local_ray, i.bvh_desc, i.bvh_root, i.d_tris,
+                            local_hit, local_box, local_tri)) {
+#else
+        (void)local_ray; (void)local_hit;
+        if (false) {
+#endif
+            float world_t = local_hit.t / dir_scale;
+            if (world_t > 1e-4f && world_t < hit.t) {
+                hit.t      = world_t;
+                hit.normal = normalize(mul_normal(i.world_to_model, local_hit.normal));
+                hit.mat_id = local_hit.mat_id + i.mat_offset;
+                found = true;
+            }
+        }
+    }
+    return found;
+}
+
+// Path tracing kernel — 1 spp/frame, unbiased Monte Carlo with instancing
 
 __global__ void
 pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, int frame, Camera cam,
-                 const Triangle* tris, int num_tris, const BVHNode* nodes, int num_nodes, const Material* mats,
-                 float3* albedo_buf, float3* normal_buf
-#ifdef USE_HW_RT
-                 , uint32_t hw_root_ptr, uint4 hw_desc
-#endif
-                 , uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
-#ifdef USE_HW_RT
-    (void)num_tris; (void)nodes; (void)num_nodes;
-#endif
+                 const Material* mats, const Instance* instances, int num_instances,
+                 float3* albedo_buf, float3* normal_buf,
+                 uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -102,11 +134,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
 
     for (int bounce = 0; bounce < max_bounces; bounce++) {
         HitInfo hit;
-#ifdef USE_HW_RT
-        if (!hw_bvh_traverse(ray, hw_desc, hw_root_ptr, tris, hit, local_box, local_tri)) {
-#else
-        if (!bvh_traverse(ray, nodes, num_nodes, tris, hit, local_box, local_tri)) {
-#endif
+        if (!trace_scene(ray, instances, num_instances, mats, hit, local_box, local_tri)) {
             // Sky
             float sky_t = fmaxf(ray.dir.y, 0.f);
             float3 sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - sky_t) + make_float3(0.1f, 0.2f, 0.4f) * sky_t;
@@ -119,7 +147,6 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         float3 n = hit.normal;
         bool back_face = dot(n, ray.dir) > 0;
 
-        // Transparent back-faces for opaque materials
         if (back_face && mat.type == MAT_DIFFUSE) {
             ray = make_ray(ray.origin + ray.dir * (hit.t + 1e-4f), ray.dir);
             continue;
@@ -128,16 +155,13 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
 
         float3 hit_pos = ray.origin + ray.dir * hit.t;
 
-        // Denoiser aux data (first hit only)
         if (bounce == 0) {
             first_albedo = mat.albedo;
             first_normal = n;
         }
 
-        // Emission
         color += vmul(throughput, mat.emission);
 
-        // Shading
         if (mat.type == MAT_LIGHT) {
             break;
         } else if (mat.type == MAT_DIFFUSE) {
@@ -167,7 +191,6 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             throughput = vmul(throughput, mat.albedo);
         }
 
-        // Russian roulette after 3 bounces
         if (bounce >= 3) {
             float p = fmaxf(throughput.x, fmaxf(throughput.y, throughput.z));
             if (rng.next() > p) break;
