@@ -82,6 +82,8 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
                 hit.t = world_t;
                 hit.normal = normalize(mul_normal(i.world_to_model, local_hit.normal));
                 hit.mat_id = local_hit.mat_id + i.mat_offset;
+                hit.bary_u = local_hit.bary_u;
+                hit.bary_v = local_hit.bary_v;
                 found = true;
             }
         }
@@ -285,48 +287,4 @@ tonemap_kernel(const float3* input, uint32_t* framebuffer, int n) {
         (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
 }
 
-// BVH debug visualization: heatmap of box nodes visited per ray
-__global__ void
-bvh_debug_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                 const Instance* instances, int num_instances) {
-    int x = blockIdx.x * blockDim.x + threadIdx.x;
-    int y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= width || y >= height) return;
-
-    float aspect = (float)width / height;
-    float half_h = tanf(cam.fov * 0.5f);
-    float3 fwd, right, up;
-    cam.get_axes(fwd, right, up);
-
-    float u = (2.0f * (x + 0.5f) / width - 1.0f);
-    float v = (1.0f - 2.0f * (y + 0.5f) / height);
-    float3 dir = normalize(fwd + right * (u * aspect * half_h) + up * (v * half_h));
-    Ray ray = make_ray(cam.pos, dir);
-
-    int total_box = 0, total_tri = 0;
-    HitInfo hit;
-    trace_scene(ray, instances, num_instances, nullptr, hit, total_box, total_tri);
-
-    // Heatmap: black (0 hits) → blue → green → yellow → red → white (many hits)
-    float t = fminf((float)total_box / 60.f, 1.f);  // normalize to [0,1], 60 = hot
-    float3 c;
-    if (t < 0.25f) {
-        float s = t / 0.25f;
-        c = make_float3(0, 0, s);            // black → blue
-    } else if (t < 0.5f) {
-        float s = (t - 0.25f) / 0.25f;
-        c = make_float3(0, s, 1.f - s);      // blue → green
-    } else if (t < 0.75f) {
-        float s = (t - 0.5f) / 0.25f;
-        c = make_float3(s, 1.f, 0);          // green → yellow
-    } else {
-        float s = (t - 0.75f) / 0.25f;
-        c = make_float3(1.f, 1.f - s, 0);    // yellow → red
-    }
-
-    int idx = y * width + x;
-    framebuffer[idx] = (0xFFu << 24)
-        | ((uint8_t)(c.z * 255.f) << 16)
-        | ((uint8_t)(c.y * 255.f) << 8)
-        | (uint8_t)(c.x * 255.f);
-}
+// Debug visualization kernels in debug.hip

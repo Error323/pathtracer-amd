@@ -110,6 +110,8 @@ __device__ inline bool hw_bvh_traverse(
                     float bary_w = 1.0f - bary_u - bary_v;
                     hit.normal = normalize(tri.n0 * bary_w + tri.n1 * bary_u + tri.n2 * bary_v);
                     hit.mat_id = tri.mat_id;
+                    hit.bary_u = bary_u;
+                    hit.bary_v = bary_v;
                     found = true;
                 }
             }

@@ -22,6 +22,7 @@ struct HitInfo {
     float    t;
     float3   normal;
     uint32_t mat_id;
+    float    bary_u, bary_v;  // barycentric coordinates for wireframe debug
 };
 
 __device__ inline bool ray_aabb(const Ray &ray, const AABB &box, float t_max) {
@@ -58,6 +59,8 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     float w = 1.0f - u - v;
     hit.normal = normalize(tri.n0 * w + tri.n1 * u + tri.n2 * v);
     hit.mat_id = tri.mat_id;
+    hit.bary_u = u;
+    hit.bary_v = v;
     return true;
 }
 

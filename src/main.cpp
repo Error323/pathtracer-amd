@@ -19,6 +19,7 @@
 #include "scene_sanmiguel.h"
 #include "scene_showcase.h"
 #include "kernels/pathtrace.hip"
+#include "kernels/debug.hip"
 
 #define HIP_CHECK(call) do {                                       \
     hipError_t err = (call);                                       \
@@ -194,7 +195,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     float avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
     constexpr float EMA_ALPHA = 0.2f;
     bool show_debug = true;
-    bool bvh_debug_mode = false;
+    int debug_mode = 0;  // 0=off, 1=BVH heatmap, 2=normals
 
     // --- Camera ---
     Camera cam = scene.cam;
@@ -244,9 +245,11 @@ int main(int /*argc*/, char ** /*argv*/) {
                 }
                 if (ev.key.scancode == SDL_SCANCODE_R)
                     cam = scene.cam;
-                if (ev.key.scancode == SDL_SCANCODE_1) {
-                    bvh_debug_mode = !bvh_debug_mode;
-                    printf("BVH debug %s\n", bvh_debug_mode ? "ON" : "OFF");
+                if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
+                    int mode = ev.key.scancode - SDL_SCANCODE_1 + 1;
+                    debug_mode = (debug_mode == mode) ? 0 : mode;
+                    const char *names[] = {"off", "BVH heatmap", "overdraw", "normals", "depth", "wireframe", "checker"};
+                    printf("Debug: %s\n", debug_mode < 7 ? names[debug_mode] : "unknown");
                 }
                 keys[ev.key.scancode] = true;
                 break;
@@ -302,16 +305,39 @@ int main(int /*argc*/, char ** /*argv*/) {
         HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(uint32_t)));
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
-        if (bvh_debug_mode) {
-            bvh_debug_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+        switch (debug_mode) {
+        case 1:
+            debug_bvh_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
                 cam, d_instances, num_instances);
-        } else {
+            break;
+        case 2:
+            debug_overdraw_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+            break;
+        case 3:
+            debug_normal_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+            break;
+        case 4:
+            debug_depth_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+            break;
+        case 5:
+            debug_wireframe_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+            break;
+        case 6:
+            debug_checker_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+            break;
+        default:
             pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
                 cam, d_mats, d_instances, num_instances,
                 d_albedo, d_normal,
                 d_box_hits, d_tri_hits,
                 denoiser_active ? 4 : 8
                 );
+            break;
         }
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {
