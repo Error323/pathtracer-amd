@@ -194,6 +194,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     float avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
     constexpr float EMA_ALPHA = 0.2f;
     bool show_debug = true;
+    bool bvh_debug_mode = false;
 
     // --- Camera ---
     Camera cam = scene.cam;
@@ -243,6 +244,10 @@ int main(int /*argc*/, char ** /*argv*/) {
                 }
                 if (ev.key.scancode == SDL_SCANCODE_R)
                     cam = scene.cam;
+                if (ev.key.scancode == SDL_SCANCODE_1) {
+                    bvh_debug_mode = !bvh_debug_mode;
+                    printf("BVH debug %s\n", bvh_debug_mode ? "ON" : "OFF");
+                }
                 keys[ev.key.scancode] = true;
                 break;
             case SDL_EVENT_KEY_UP:
@@ -297,12 +302,17 @@ int main(int /*argc*/, char ** /*argv*/) {
         HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(uint32_t)));
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
-        pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
-            cam, d_mats, d_instances, num_instances,
-            d_albedo, d_normal,
-            d_box_hits, d_tri_hits,
-            denoiser_active ? 4 : 8
-            );
+        if (bvh_debug_mode) {
+            bvh_debug_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT,
+                cam, d_instances, num_instances);
+        } else {
+            pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
+                cam, d_mats, d_instances, num_instances,
+                d_albedo, d_normal,
+                d_box_hits, d_tri_hits,
+                denoiser_active ? 4 : 8
+                );
+        }
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {
             HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
