@@ -7,6 +7,8 @@ enum MaterialType : uint32_t {
     MAT_MIRROR  = 1,
     MAT_GLASS   = 2,
     MAT_LIGHT   = 3,
+    MAT_PLASTIC = 4,  // diffuse + glossy Fresnel coat (dielectric, IOR ~1.5)
+    MAT_METAL   = 5,  // colored reflections, high base reflectivity, optional roughness
 };
 
 struct Material {

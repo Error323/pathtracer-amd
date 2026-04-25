@@ -54,8 +54,8 @@ sample_hemisphere_cosine(float3 n, RNG& rng) {
 
 // Trace a ray against all instances, return closest hit in world space
 __device__ inline bool
-trace_scene(const Ray& ray, const Instance* instances, int num_instances,
-            const Material* /*mats*/, HitInfo& hit, int& local_box, int& local_tri) {
+trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* /*mats*/, HitInfo& hit,
+            int& local_box, int& local_tri) {
     hit.t = FLT_MAX;
     bool found = false;
 
@@ -63,7 +63,7 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances,
         const Instance& i = instances[inst];
 
         // Transform ray to model-local space
-        float3 local_origin  = mul_point(i.world_to_model, ray.origin);
+        float3 local_origin = mul_point(i.world_to_model, ray.origin);
         float3 local_dir_raw = mul_dir(i.world_to_model, ray.dir);
         float dir_scale = length(local_dir_raw);
         if (dir_scale < 1e-8f) continue;
@@ -71,15 +71,15 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances,
 
         HitInfo local_hit;
 #ifdef USE_HW_RT
-        if (hw_bvh_traverse(local_ray, i.bvh_desc, i.bvh_root, i.d_tris,
-                            local_hit, local_box, local_tri)) {
+        if (hw_bvh_traverse(local_ray, i.bvh_desc, i.bvh_root, i.d_tris, local_hit, local_box, local_tri)) {
 #else
-        (void)local_ray; (void)local_hit;
+        (void)local_ray;
+        (void)local_hit;
         if (false) {
 #endif
             float world_t = local_hit.t / dir_scale;
             if (world_t > 1e-4f && world_t < hit.t) {
-                hit.t      = world_t;
+                hit.t = world_t;
                 hit.normal = normalize(mul_normal(i.world_to_model, local_hit.normal));
                 hit.mat_id = local_hit.mat_id + i.mat_offset;
                 found = true;
@@ -93,9 +93,8 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances,
 
 __global__ void
 pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, int frame, Camera cam,
-                 const Material* mats, const Instance* instances, int num_instances,
-                 float3* albedo_buf, float3* normal_buf,
-                 uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
+                 const Material* mats, const Instance* instances, int num_instances, float3* albedo_buf,
+                 float3* normal_buf, uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -138,7 +137,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             // Sky
             float sky_t = fmaxf(ray.dir.y, 0.f);
             float3 sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - sky_t) + make_float3(0.1f, 0.2f, 0.4f) * sky_t;
-            if (ray.dir.y < 0.f) sky = make_float3(0.05f, 0.05f, 0.05f);
+            if (ray.dir.y < 0.f) sky = make_float3(0.08f, 0.11f, 0.17f);
             color += vmul(throughput, sky);
             break;
         }
@@ -189,6 +188,34 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 ray = make_ray(hit_pos - n * 1e-4f, d);
             }
             throughput = vmul(throughput, mat.albedo);
+        } else if (mat.type == MAT_PLASTIC) {
+            // Dielectric Fresnel coat (white specular) over colored diffuse
+            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
+            float fresnel = schlick(cos_theta, 1.5f);
+            if (rng.next() < fresnel) {
+                // Specular reflection (white, slightly rough)
+                float3 d = reflect(ray.dir, n);
+                d = normalize(d + sample_hemisphere_cosine(d, rng) * 0.05f);
+                ray = make_ray(hit_pos + n * 1e-4f, d);
+                // No color — specular reflection is white for dielectrics
+            } else {
+                // Diffuse (colored)
+                throughput = vmul(throughput, mat.albedo);
+                ray = make_ray(hit_pos + n * 1e-4f, sample_hemisphere_cosine(n, rng));
+            }
+        } else if (mat.type == MAT_METAL) {
+            // Metallic reflection: colored by albedo (unlike dielectric white reflection)
+            // Schlick Fresnel with high base reflectivity from albedo color
+            constexpr float ROUGHNESS = 0.02f;
+            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
+            float3 f0 = mat.albedo;  // metals: F0 = albedo color
+            // Schlick per-channel: F = F0 + (1-F0)*(1-cos)^5
+            float one_minus_cos5 = powf(1.0f - cos_theta, 5.0f);
+            float3 fresnel = f0 + (make_float3(1,1,1) - f0) * one_minus_cos5;
+            throughput = vmul(throughput, fresnel);
+            float3 d = reflect(ray.dir, n);
+            d = normalize(d + sample_hemisphere_cosine(d, rng) * ROUGHNESS);
+            ray = make_ray(hit_pos + n * 1e-4f, d);
         }
 
         if (bounce >= 3) {
@@ -231,7 +258,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     c.y = powf(fminf(fmaxf(c.y, 0.f), 1.f), 1.f / 2.2f);
     c.z = powf(fminf(fmaxf(c.z, 0.f), 1.f), 1.f / 2.2f);
 
-    framebuffer[idx] = (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
+    framebuffer[idx] =
+        (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
 }
 
 // Pack float4 accumulation buffer → float3 for OIDN
@@ -253,5 +281,6 @@ tonemap_kernel(const float3* input, uint32_t* framebuffer, int n) {
     c.x = powf(fminf(fmaxf(c.x, 0.f), 1.f), 1.f / 2.2f);
     c.y = powf(fminf(fmaxf(c.y, 0.f), 1.f), 1.f / 2.2f);
     c.z = powf(fminf(fmaxf(c.z, 0.f), 1.f), 1.f / 2.2f);
-    framebuffer[i] = (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
+    framebuffer[i] =
+        (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
 }

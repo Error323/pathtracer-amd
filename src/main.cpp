@@ -17,6 +17,7 @@
 #include "scene_dragon.h"
 #include "scene_sponza.h"
 #include "scene_sanmiguel.h"
+#include "scene_showcase.h"
 #include "kernels/pathtrace.hip"
 
 #define HIP_CHECK(call) do {                                       \
@@ -29,8 +30,8 @@
 } while(0)
 
 int main(int /*argc*/, char ** /*argv*/) {
-    constexpr int WIDTH = 1280;
-    constexpr int HEIGHT = 720;
+    constexpr int WIDTH = 1920;
+    constexpr int HEIGHT = 1080;
 
     // --- SDL3 init ---
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -62,10 +63,11 @@ int main(int /*argc*/, char ** /*argv*/) {
     Arena *scratch   = ArenaAlloc(GiB(1),  MiB(4));    // scene + BVH data, freed after GPU upload
 
     // --- Build scene ---
-    Scene scene = build_scene_cornell(scratch);
+    //Scene scene = build_scene_cornell(scratch);
     //Scene scene = build_scene_dragon(scratch);
     //Scene scene = build_scene_sponza(scratch);
     //Scene scene = build_scene_sanmiguel(scratch);
+    Scene scene = build_scene_showcase(scratch);
 
     printf("Scene: %d meshes, %d instances, %d materials\n",
            scene.num_meshes, scene.num_instances, scene.num_mats);
