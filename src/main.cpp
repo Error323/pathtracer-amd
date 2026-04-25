@@ -323,8 +323,9 @@ int main(int argc, char **argv) {
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 if (mouse_captured) {
-                    cam.yaw   += ev.motion.xrel * look_speed;
-                    cam.pitch -= ev.motion.yrel * look_speed;
+                    float ls = keys[SDL_SCANCODE_LCTRL] ? look_speed * 0.1f : look_speed;
+                    cam.yaw   += ev.motion.xrel * ls;
+                    cam.pitch -= ev.motion.yrel * ls;
                     if (cam.pitch >  1.5f) cam.pitch =  1.5f;
                     if (cam.pitch < -1.5f) cam.pitch = -1.5f;
                 }
@@ -344,7 +345,8 @@ int main(int argc, char **argv) {
         if (keys[SDL_SCANCODE_LSHIFT]) move = move - make_float3(0, 1, 0);
         float len2 = dot(move, move);
         if (len2 > 0) {
-            move = move * (move_speed * dt / sqrtf(len2));
+            float ms = keys[SDL_SCANCODE_LCTRL] ? move_speed * 0.1f : move_speed;
+            move = move * (ms * dt / sqrtf(len2));
             cam.pos = cam.pos + move;
         }
 
