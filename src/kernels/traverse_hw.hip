@@ -2,6 +2,7 @@
 #include "../math.h"
 #include "../scene.h"
 #include "../bvh_hw.h"
+#include "../constants.h"
 #include "traverse_sw.hip"   // reuse Ray, HitInfo, make_ray
 #include <cfloat>
 
@@ -92,7 +93,7 @@ __device__ inline bool hw_bvh_traverse(
             if (r3) {   // hit_status != 0
                 tri_hits++;
                 float t = __uint_as_float(r0) / __uint_as_float(r1);
-                if (t > 1e-4f && t < hit.t) {
+                if (t > RAY_EPSILON && t < hit.t) {
                     hit.t = t;
                     tmax  = t;   // tighten ray extent — culls farther hits
 

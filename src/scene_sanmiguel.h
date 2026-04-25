@@ -1,5 +1,6 @@
 #pragma once
 #include "scene.h"
+#include "constants.h"
 #include "loader.h"
 
 // San Miguel courtyard
@@ -54,9 +55,9 @@ static Scene build_scene_sanmiguel(Arena *arena) {
     s.cam.pos = make_float3(2.78f, 0.5f, -1.5f);
     s.cam.yaw = -0.3f;
     s.cam.pitch = 0;
-    s.cam.fov = 60.0f * (float)M_PI / 180.0f;
+    s.cam.fov = DEFAULT_FOV_DEG * (float)M_PI / 180.0f;
     s.cam.aperture = 0;
-    s.cam.focus_dist = 5.0f;
+    s.cam.focus_dist = DEFAULT_FOCUS_DIST;
 
     return s;
 }

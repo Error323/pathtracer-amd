@@ -1,6 +1,7 @@
 #pragma once
 #include "math.h"
 #include "scene.h"
+#include "constants.h"
 
 struct AABB {
     float3 mn, mx;
@@ -83,7 +84,7 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
     float cb_min[3] = {centroid_bounds.mn.x, centroid_bounds.mn.y, centroid_bounds.mn.z};
 
     for (int axis = 0; axis < 3; axis++) {
-        if (cb_ext[axis] < 1e-7f) continue;  // degenerate axis
+        if (cb_ext[axis] < RAY_DEGEN_EPS) continue;  // degenerate axis
 
         // Initialize bins
         Bin bins[NUM_BINS];

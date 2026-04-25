@@ -61,7 +61,7 @@ int main(int /*argc*/, char ** /*argv*/) {
 
     // --- Memory arenas ---
     Arena *permanent = ArenaAlloc(MiB(16), KiB(64));   // framebuffer, lives until exit
-    Arena *scratch   = ArenaAlloc(GiB(1),  MiB(4));    // scene + BVH data, freed after GPU upload
+    Arena *scratch   = ArenaAlloc(GiB(8),  MiB(4));    // scene + BVH data, freed after GPU upload
 
     // --- Build scene ---
     //Scene scene = build_scene_cornell(scratch);
@@ -147,12 +147,16 @@ int main(int /*argc*/, char ** /*argv*/) {
         mesh_gpu[mi].d_tris = scene.meshes[mi].d_tris;
         mesh_gpu[mi].d_hw_bvh = scene.meshes[mi].d_hw_bvh;
     }
+    printf("Memory: scratch committed %lld MiB\n",
+           (long long)(scratch->current->committed / MiB(1)));
     ArenaFree(scratch);
 
     // --- Framebuffer + accumulation buffer ---
     uint32_t *d_framebuffer = nullptr;
     float4   *d_accum = nullptr;
     uint32_t *h_framebuffer = ArenaPush<uint32_t>(permanent, WIDTH * HEIGHT);
+    printf("Memory: permanent committed %lld MiB\n",
+           (long long)(permanent->current->committed / MiB(1)));
     HIP_CHECK(hipMalloc(&d_framebuffer, WIDTH * HEIGHT * sizeof(uint32_t)));
     HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
     HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));

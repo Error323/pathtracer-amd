@@ -2,6 +2,7 @@
 #include "../bvh.h"
 #include "../math.h"
 #include "../scene.h"
+#include "../constants.h"
 #include "traverse_sw.hip"
 #ifdef USE_HW_RT
 #include "traverse_hw.hip"
@@ -66,7 +67,7 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
         float3 local_origin = mul_point(i.world_to_model, ray.origin);
         float3 local_dir_raw = mul_dir(i.world_to_model, ray.dir);
         float dir_scale = length(local_dir_raw);
-        if (dir_scale < 1e-8f) continue;
+        if (dir_scale < RAY_DEGEN_EPS) continue;
         Ray local_ray = make_ray(local_origin, local_dir_raw * (1.f / dir_scale));
 
         HitInfo local_hit;
@@ -78,7 +79,7 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
         if (false) {
 #endif
             float world_t = local_hit.t / dir_scale;
-            if (world_t > 1e-4f && world_t < hit.t) {
+            if (world_t > RAY_EPSILON && world_t < hit.t) {
                 hit.t = world_t;
                 hit.normal = normalize(mul_normal(i.world_to_model, local_hit.normal));
                 hit.mat_id = local_hit.mat_id + i.mat_offset;
@@ -149,7 +150,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         bool back_face = dot(n, ray.dir) > 0;
 
         if (back_face && mat.type == MAT_DIFFUSE) {
-            ray = make_ray(ray.origin + ray.dir * (hit.t + 1e-4f), ray.dir);
+            ray = make_ray(ray.origin + ray.dir * (hit.t + RAY_EPSILON), ray.dir);
             continue;
         }
         if (back_face) n = -n;
@@ -167,13 +168,13 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             break;
         } else if (mat.type == MAT_DIFFUSE) {
             throughput = vmul(throughput, mat.albedo);
-            ray = make_ray(hit_pos + n * 1e-4f, sample_hemisphere_cosine(n, rng));
+            ray = make_ray(hit_pos + n * RAY_EPSILON, sample_hemisphere_cosine(n, rng));
         } else if (mat.type == MAT_MIRROR) {
             throughput = vmul(throughput, mat.albedo);
-            ray = make_ray(hit_pos + n * 1e-4f, reflect(ray.dir, n));
+            ray = make_ray(hit_pos + n * RAY_EPSILON, reflect(ray.dir, n));
         } else if (mat.type == MAT_GLASS) {
-            float ior = 1.5f;
-            constexpr float ROUGHNESS = 0.01f;
+            float ior = GLASS_IOR;
+            float roughness = GLASS_ROUGHNESS;
             bool entering = dot(ray.dir, hit.normal) < 0;
             float eta = entering ? (1.0f / ior) : ior;
             float3 refracted;
@@ -182,33 +183,33 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
 
             if (!refract(ray.dir, n, eta, refracted) || rng.next() < fresnel) {
                 float3 d = reflect(ray.dir, n);
-                d = normalize(d + sample_hemisphere_cosine(d, rng) * ROUGHNESS);
-                ray = make_ray(hit_pos + n * 1e-4f, d);
+                d = normalize(d + sample_hemisphere_cosine(d, rng) * roughness);
+                ray = make_ray(hit_pos + n * RAY_EPSILON, d);
             } else {
                 float3 d = normalize(refracted);
-                d = normalize(d + sample_hemisphere_cosine(d, rng) * ROUGHNESS);
-                ray = make_ray(hit_pos - n * 1e-4f, d);
+                d = normalize(d + sample_hemisphere_cosine(d, rng) * roughness);
+                ray = make_ray(hit_pos - n * RAY_EPSILON, d);
             }
             throughput = vmul(throughput, mat.albedo);
         } else if (mat.type == MAT_PLASTIC) {
             // Dielectric Fresnel coat (white specular) over colored diffuse
             float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
-            float fresnel = schlick(cos_theta, 1.5f);
+            float fresnel = schlick(cos_theta, PLASTIC_IOR);
             if (rng.next() < fresnel) {
                 // Specular reflection (white, slightly rough)
                 float3 d = reflect(ray.dir, n);
-                d = normalize(d + sample_hemisphere_cosine(d, rng) * 0.05f);
-                ray = make_ray(hit_pos + n * 1e-4f, d);
+                d = normalize(d + sample_hemisphere_cosine(d, rng) * PLASTIC_ROUGHNESS);
+                ray = make_ray(hit_pos + n * RAY_EPSILON, d);
                 // No color — specular reflection is white for dielectrics
             } else {
                 // Diffuse (colored)
                 throughput = vmul(throughput, mat.albedo);
-                ray = make_ray(hit_pos + n * 1e-4f, sample_hemisphere_cosine(n, rng));
+                ray = make_ray(hit_pos + n * RAY_EPSILON, sample_hemisphere_cosine(n, rng));
             }
         } else if (mat.type == MAT_METAL) {
             // Metallic reflection: colored by albedo (unlike dielectric white reflection)
             // Schlick Fresnel with high base reflectivity from albedo color
-            constexpr float ROUGHNESS = 0.02f;
+            float roughness = METAL_ROUGHNESS;
             float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
             float3 f0 = mat.albedo;  // metals: F0 = albedo color
             // Schlick per-channel: F = F0 + (1-F0)*(1-cos)^5
@@ -216,8 +217,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             float3 fresnel = f0 + (make_float3(1,1,1) - f0) * one_minus_cos5;
             throughput = vmul(throughput, fresnel);
             float3 d = reflect(ray.dir, n);
-            d = normalize(d + sample_hemisphere_cosine(d, rng) * ROUGHNESS);
-            ray = make_ray(hit_pos + n * 1e-4f, d);
+            d = normalize(d + sample_hemisphere_cosine(d, rng) * roughness);
+            ray = make_ray(hit_pos + n * RAY_EPSILON, d);
         }
 
         if (bounce >= 3) {
@@ -228,10 +229,9 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     }
 
     // Firefly clamp
-    constexpr float MAX_SAMPLE = 10.f;
-    color.x = fminf(color.x, MAX_SAMPLE);
-    color.y = fminf(color.y, MAX_SAMPLE);
-    color.z = fminf(color.z, MAX_SAMPLE);
+    color.x = fminf(color.x, FIREFLY_CLAMP);
+    color.y = fminf(color.y, FIREFLY_CLAMP);
+    color.z = fminf(color.z, FIREFLY_CLAMP);
 
     // Stats
     atomicAdd(box_hit_count, (uint32_t)local_box);
@@ -252,16 +252,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     accum[idx] = acc;
 
     // ACES tone mapping + sRGB gamma
-    float3 c = make_float3(acc.x, acc.y, acc.z);
-    c = make_float3((c.x * (2.51f * c.x + 0.03f)) / (c.x * (2.43f * c.x + 0.59f) + 0.14f),
-                    (c.y * (2.51f * c.y + 0.03f)) / (c.y * (2.43f * c.y + 0.59f) + 0.14f),
-                    (c.z * (2.51f * c.z + 0.03f)) / (c.z * (2.43f * c.z + 0.59f) + 0.14f));
-    c.x = powf(fminf(fmaxf(c.x, 0.f), 1.f), 1.f / 2.2f);
-    c.y = powf(fminf(fmaxf(c.y, 0.f), 1.f), 1.f / 2.2f);
-    c.z = powf(fminf(fmaxf(c.z, 0.f), 1.f), 1.f / 2.2f);
-
-    framebuffer[idx] =
-        (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
+    framebuffer[idx] = float3_to_abgr8(make_float3(acc.x, acc.y, acc.z));
 }
 
 // Pack float4 accumulation buffer → float3 for OIDN
@@ -276,15 +267,7 @@ __global__ void
 tonemap_kernel(const float3* input, uint32_t* framebuffer, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    float3 c = input[i];
-    c = make_float3((c.x * (2.51f * c.x + 0.03f)) / (c.x * (2.43f * c.x + 0.59f) + 0.14f),
-                    (c.y * (2.51f * c.y + 0.03f)) / (c.y * (2.43f * c.y + 0.59f) + 0.14f),
-                    (c.z * (2.51f * c.z + 0.03f)) / (c.z * (2.43f * c.z + 0.59f) + 0.14f));
-    c.x = powf(fminf(fmaxf(c.x, 0.f), 1.f), 1.f / 2.2f);
-    c.y = powf(fminf(fmaxf(c.y, 0.f), 1.f), 1.f / 2.2f);
-    c.z = powf(fminf(fmaxf(c.z, 0.f), 1.f), 1.f / 2.2f);
-    framebuffer[i] =
-        (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
+    framebuffer[i] = float3_to_abgr8(input[i]);
 }
 
 // Debug visualization kernels in debug.hip

@@ -2,6 +2,7 @@
 #include "../math.h"
 #include "../scene.h"
 #include "../bvh.h"
+#include "../constants.h"
 #include <cfloat>
 
 struct Ray {
@@ -41,7 +42,7 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     float3 e2 = tri.v2 - tri.v0;
     float3 h = cross(ray.dir, e2);
     float a = dot(e1, h);
-    if (fabsf(a) < 1e-7f) return false;
+    if (fabsf(a) < RAY_DEGEN_EPS) return false;
 
     float f = 1.0f / a;
     float3 s = ray.origin - tri.v0;
@@ -53,7 +54,7 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     if (v < 0.0f || u + v > 1.0f) return false;
 
     float t = f * dot(e2, q);
-    if (t < 1e-4f || t >= t_max) return false;
+    if (t < RAY_EPSILON || t >= t_max) return false;
 
     hit.t = t;
     float w = 1.0f - u - v;
