@@ -74,10 +74,7 @@ int main(int /*argc*/, char ** /*argv*/) {
 
     printf("Scene: %d triangles, %d materials\n", num_tris, num_mats);
 
-    // --- Build area lights for NEE ---
-    AreaLight *h_lights = nullptr;
-    int num_lights = 0;
-    build_area_lights(scratch, h_tris, num_tris, h_mats, h_lights, num_lights);
+    // NEE disabled on this branch — pure unbiased sampling
 
     // --- Build software BVH (used for HW BVH construction; nodes not needed at runtime) ---
     BVHNode *h_nodes = nullptr;
@@ -117,17 +114,14 @@ int main(int /*argc*/, char ** /*argv*/) {
     Material *d_mats = nullptr;
     BVHNode  *d_nodes = nullptr;  // not used at runtime in HW RT mode, but keep for now
     uint8_t  *d_hw_bvh = nullptr;
-    AreaLight *d_lights = nullptr;
     HIP_CHECK(hipMalloc(&d_tris,   num_tris * sizeof(Triangle)));
     HIP_CHECK(hipMalloc(&d_mats,   num_mats * sizeof(Material)));
     HIP_CHECK(hipMalloc(&d_nodes,  num_nodes * sizeof(BVHNode)));
     HIP_CHECK(hipMalloc(&d_hw_bvh, h_hw_bvh.size));
-    HIP_CHECK(hipMalloc(&d_lights, num_lights * sizeof(AreaLight)));
     HIP_CHECK(hipMemcpy(d_tris,   h_tris,          num_tris  * sizeof(Triangle),   hipMemcpyHostToDevice));
     HIP_CHECK(hipMemcpy(d_mats,   h_mats,          num_mats  * sizeof(Material),   hipMemcpyHostToDevice));
     HIP_CHECK(hipMemcpy(d_nodes,  h_nodes,         num_nodes * sizeof(BVHNode),    hipMemcpyHostToDevice));
     HIP_CHECK(hipMemcpy(d_hw_bvh, h_hw_bvh.data,  h_hw_bvh.size,                  hipMemcpyHostToDevice));
-    HIP_CHECK(hipMemcpy(d_lights, h_lights,        num_lights * sizeof(AreaLight),  hipMemcpyHostToDevice));
 
     // Build resource descriptor using GPU address of BVH buffer
     uint64_t bvh_gpu_addr = (uint64_t)(uintptr_t)d_hw_bvh;
@@ -307,8 +301,7 @@ int main(int /*argc*/, char ** /*argv*/) {
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
             cam, d_tris, num_tris, d_nodes, num_nodes, d_mats,
-            d_albedo, d_normal,
-            d_lights, num_lights
+            d_albedo, d_normal
 #ifdef USE_HW_RT
             , hw_root_ptr, hw_desc
 #endif
@@ -393,7 +386,6 @@ int main(int /*argc*/, char ** /*argv*/) {
     HIP_CHECK(hipFree(d_tris));
     HIP_CHECK(hipFree(d_mats));
     HIP_CHECK(hipFree(d_nodes));
-    HIP_CHECK(hipFree(d_lights));
 #ifdef USE_HW_RT
     HIP_CHECK(hipFree(d_hw_bvh));
 #endif
