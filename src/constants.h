@@ -3,6 +3,7 @@
 // ─── Ray tracing epsilons ───────────────────────────────────────────────────
 constexpr float RAY_EPSILON      = 1e-4f;  // minimum hit distance / self-intersection offset
 constexpr float RAY_DEGEN_EPS    = 1e-7f;  // degenerate triangle / axis threshold
+constexpr float SHADOW_BIAS      = 0.01f;  // shadow ray distance tolerance
 
 // ─── Material properties ────────────────────────────────────────────────────
 constexpr float GLASS_IOR        = 1.5f;

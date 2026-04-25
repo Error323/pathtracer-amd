@@ -18,8 +18,10 @@
 #include "scene_sponza.h"
 #include "scene_sanmiguel.h"
 #include "scene_showcase.h"
+#include "scene_test.h"
 #include "kernels/pathtrace.hip"
 #include "kernels/debug.hip"
+#include "kernels/test.hip"
 
 #define HIP_CHECK(call) do {                                       \
     hipError_t err = (call);                                       \
@@ -30,7 +32,35 @@
     }                                                              \
 } while(0)
 
-int main(int /*argc*/, char ** /*argv*/) {
+static int run_tests(Instance *d_instances, int num_instances, Material *d_mats) {
+    TestResult *d_results = nullptr;
+    HIP_CHECK(hipMalloc(&d_results, NUM_TESTS * sizeof(TestResult)));
+    test_kernel<<<1, NUM_TESTS>>>(d_instances, num_instances, d_mats, d_results, NUM_TESTS);
+    HIP_CHECK(hipDeviceSynchronize());
+
+    TestResult h_results[NUM_TESTS];
+    HIP_CHECK(hipMemcpy(h_results, d_results, NUM_TESTS * sizeof(TestResult), hipMemcpyDeviceToHost));
+    HIP_CHECK(hipFree(d_results));
+
+    int failures = 0;
+    for (int i = 0; i < NUM_TESTS; i++) {
+        const TestResult &r = h_results[i];
+        if (r.pass == 1) {
+            printf("  [PASS] test %d\n", r.test_id);
+        } else {
+            printf("  [FAIL] test %d: expected=%f actual=%f\n", r.test_id, r.expected, r.actual);
+            failures++;
+        }
+    }
+    printf("Tests: %d/%d passed\n", NUM_TESTS - failures, NUM_TESTS);
+    return failures;
+}
+
+int main(int argc, char **argv) {
+    bool test_mode = false;
+    for (int i = 1; i < argc; i++)
+        if (strcmp(argv[i], "--test") == 0) test_mode = true;
+
     constexpr int WIDTH = 1920;
     constexpr int HEIGHT = 1080;
 
@@ -64,11 +94,16 @@ int main(int /*argc*/, char ** /*argv*/) {
     Arena *scratch   = ArenaAlloc(GiB(8),  MiB(4));    // scene + BVH data, freed after GPU upload
 
     // --- Build scene ---
-    //Scene scene = build_scene_cornell(scratch);
-    //Scene scene = build_scene_dragon(scratch);
-    //Scene scene = build_scene_sponza(scratch);
-    //Scene scene = build_scene_sanmiguel(scratch);
-    Scene scene = build_scene_showcase(scratch);
+    Scene scene;
+    if (test_mode) {
+        scene = build_scene_test(scratch);
+    } else {
+        //scene = build_scene_cornell(scratch);
+        //scene = build_scene_dragon(scratch);
+        //scene = build_scene_sponza(scratch);
+        //scene = build_scene_sanmiguel(scratch);
+        scene = build_scene_showcase(scratch);
+    }
 
     printf("Scene: %d meshes, %d instances, %d materials\n",
            scene.num_meshes, scene.num_instances, scene.num_mats);
@@ -116,6 +151,21 @@ int main(int /*argc*/, char ** /*argv*/) {
         printf("  Mesh %d: %d tris, BVH %zu bytes\n", mi, m.num_tris, hw.size);
     }
 
+    // --- Build area lights (from mesh 0, which contains world-space ground+light) ---
+    AreaLight *h_lights = nullptr;
+    int num_lights = 0;
+    if (scene.num_meshes > 0) {
+        Mesh &m0 = scene.meshes[0];
+        build_area_lights(scratch, m0.tris, m0.num_tris, scene.mats, h_lights, num_lights);
+    }
+
+    // Upload lights
+    AreaLight *d_lights = nullptr;
+    if (num_lights > 0) {
+        HIP_CHECK(hipMalloc(&d_lights, num_lights * sizeof(AreaLight)));
+        HIP_CHECK(hipMemcpy(d_lights, h_lights, num_lights * sizeof(AreaLight), hipMemcpyHostToDevice));
+    }
+
     // --- Build GPU instance array ---
     Instance *h_instances = ArenaPush<Instance>(scratch, scene.num_instances);
     for (int ii = 0; ii < scene.num_instances; ii++) {
@@ -139,6 +189,11 @@ int main(int /*argc*/, char ** /*argv*/) {
     Material *d_mats = nullptr;
     HIP_CHECK(hipMalloc(&d_mats, scene.num_mats * sizeof(Material)));
     HIP_CHECK(hipMemcpy(d_mats, scene.mats, scene.num_mats * sizeof(Material), hipMemcpyHostToDevice));
+
+    if (test_mode) {
+        int failures = run_tests(d_instances, num_instances, d_mats);
+        return failures > 0;
+    }
 
     // Save GPU pointers before freeing arena (scene.meshes lives in scratch)
     int num_meshes = scene.num_meshes;
@@ -337,6 +392,7 @@ int main(int /*argc*/, char ** /*argv*/) {
         default:
             pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame,
                 cam, d_mats, d_instances, num_instances,
+                d_lights, num_lights,
                 d_albedo, d_normal,
                 d_box_hits, d_tri_hits,
                 denoiser_active ? 4 : 8
@@ -424,6 +480,7 @@ int main(int /*argc*/, char ** /*argv*/) {
     }
     HIP_CHECK(hipFree(d_instances));
     HIP_CHECK(hipFree(d_mats));
+    if (d_lights) HIP_CHECK(hipFree(d_lights));
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

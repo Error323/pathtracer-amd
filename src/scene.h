@@ -17,6 +17,15 @@ struct Material {
     MaterialType type;
 };
 
+struct AreaLight {
+    float3 pos;       // corner a
+    float3 edge1;     // b - a
+    float3 edge2;     // d - a
+    float3 normal;
+    float3 emission;
+    float  area;
+};
+
 struct Triangle {
     float3   v0, v1, v2;
     float3   n0, n1, n2;  // per-vertex normals (for smooth shading)
@@ -117,5 +126,44 @@ static void add_checker_wall(Triangle *tris, int &count,
             add_quad(tris, count, p00, p10, p11, p01, mat);
         }
     }
+}
+
+// Extract area lights from triangles with MAT_LIGHT.
+// Quad pairs (from add_quad) are reconstructed as single quad lights.
+static void build_area_lights(Arena *arena, const Triangle *tris, int num_tris,
+                               const Material *mats,
+                               AreaLight *&lights, int &num_lights) {
+    int count = 0;
+    for (int i = 0; i < num_tris; i++)
+        if (mats[tris[i].mat_id].type == MAT_LIGHT) count++;
+
+    lights = ArenaPush<AreaLight>(arena, count);
+    num_lights = 0;
+
+    for (int i = 0; i < num_tris; i++) {
+        if (mats[tris[i].mat_id].type != MAT_LIGHT) continue;
+        if (i + 1 < num_tris && tris[i + 1].mat_id == tris[i].mat_id &&
+            mats[tris[i + 1].mat_id].type == MAT_LIGHT) {
+            const Triangle &t0 = tris[i], &t1 = tris[i + 1];
+            AreaLight &l = lights[num_lights++];
+            l.pos    = t0.v0;
+            l.edge1  = t0.v1 - t0.v0;
+            l.edge2  = t1.v2 - t0.v0;
+            l.normal = normalize(cross(l.edge1, l.edge2));
+            l.area   = length(cross(l.edge1, l.edge2));
+            l.emission = mats[t0.mat_id].emission;
+            i++;
+        } else {
+            const Triangle &t = tris[i];
+            AreaLight &l = lights[num_lights++];
+            l.pos    = t.v0;
+            l.edge1  = t.v1 - t.v0;
+            l.edge2  = t.v2 - t.v0;
+            l.normal = normalize(cross(l.edge1, l.edge2));
+            l.area   = length(cross(l.edge1, l.edge2)) * 0.5f;
+            l.emission = mats[t.mat_id].emission;
+        }
+    }
+    printf("Lights: %d area lights\n", num_lights);
 }
 
