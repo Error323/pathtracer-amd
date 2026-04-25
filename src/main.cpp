@@ -62,10 +62,10 @@ int main(int /*argc*/, char ** /*argv*/) {
     Arena *scratch   = ArenaAlloc(GiB(1),  MiB(4));    // scene + BVH data, freed after GPU upload
 
     // --- Build scene ---
-    //Scene scene = build_scene_cornell(scratch);
+    Scene scene = build_scene_cornell(scratch);
     //Scene scene = build_scene_dragon(scratch);
     //Scene scene = build_scene_sponza(scratch);
-    Scene scene = build_scene_sanmiguel(scratch);
+    //Scene scene = build_scene_sanmiguel(scratch);
 
     Triangle *h_tris  = scene.tris;
     int       num_tris = scene.num_tris;

@@ -121,8 +121,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 float3 sky;
                 if (up > 0.f) {
                     // Above horizon: dim warm → blue
-                    sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - up)
-                        + make_float3(0.1f, 0.2f, 0.4f) * up;
+                    sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - up) + make_float3(0.1f, 0.2f, 0.4f) * up;
                 } else {
                     // Below horizon: dark ground
                     sky = make_float3(0.05f, 0.05f, 0.05f);
@@ -201,7 +200,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 specular_bounce = true;
             } else if (mat.type == MAT_GLASS) {
                 float ior = 1.5f;
-                constexpr float GLASS_ROUGHNESS = 0.03f;
+                constexpr float GLASS_ROUGHNESS = 0.01f;
                 bool entering = dot(ray.dir, hit.normal) < 0;
                 float eta = entering ? (1.0f / ior) : ior;
 

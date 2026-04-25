@@ -14,7 +14,7 @@ static Scene build_scene_cornell(Arena *arena) {
     s.mats[2] = {make_float3(0.12f, 0.45f, 0.15f), make_float3(0,0,0), MAT_DIFFUSE};  // green
     s.mats[3] = {make_float3(1, 1, 1), make_float3(17, 14, 10), MAT_LIGHT};            // warm light
     s.mats[4] = {make_float3(0.8f, 0.2f, 0.2f), make_float3(0,0,0), MAT_DIFFUSE};     // plastic
-    s.mats[5] = {make_float3(0.8f, 1.0f, 1.0f), make_float3(0,0,0), MAT_GLASS};       // glass
+    s.mats[5] = {make_float3(0.9f, 0.9f, 0.9f), make_float3(0,0,0), MAT_GLASS};       // glass
     s.mats[6] = {make_float3(0.35f, 0.02f, 0.02f), make_float3(0,0,0), MAT_DIFFUSE};  // dark red
     s.mats[7] = {make_float3(0.06f, 0.25f, 0.08f), make_float3(0,0,0), MAT_DIFFUSE};  // dark green
     s.mats[8] = {make_float3(0.15f, 0.15f, 0.55f), make_float3(0,0,0), MAT_DIFFUSE};  // blue
