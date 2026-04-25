@@ -93,55 +93,6 @@ static void add_checker_wall(Triangle *tris, int &count,
     }
 }
 
-static void build_cornell_box(Arena *arena, Triangle *&h_tris, int &num_tris,
-                               Material *&h_mats, int &num_mats) {
-    num_mats = 10;
-    h_mats = ArenaPush<Material>(arena, num_mats);
-    h_mats[0] = {make_float3(0.73f, 0.73f, 0.73f), make_float3(0,0,0), MAT_DIFFUSE};  // white
-    h_mats[1] = {make_float3(0.65f, 0.05f, 0.05f), make_float3(0,0,0), MAT_DIFFUSE};  // red
-    h_mats[2] = {make_float3(0.12f, 0.45f, 0.15f), make_float3(0,0,0), MAT_DIFFUSE};  // green
-    h_mats[3] = {make_float3(1, 1, 1), make_float3(17, 14, 10), MAT_LIGHT};            // warm light
-    h_mats[4] = {make_float3(0.8f, 0.2f, 0.2f), make_float3(0,0,0), MAT_DIFFUSE};     // plastic
-    h_mats[5] = {make_float3(1.0f, 1.0f, 1.0f), make_float3(0,0,0), MAT_GLASS};       // glass
-    h_mats[6] = {make_float3(0.35f, 0.02f, 0.02f), make_float3(0,0,0), MAT_DIFFUSE};  // dark red
-    h_mats[7] = {make_float3(0.06f, 0.25f, 0.08f), make_float3(0,0,0), MAT_DIFFUSE};  // dark green
-    h_mats[8] = {make_float3(0.15f, 0.15f, 0.55f), make_float3(0,0,0), MAT_DIFFUSE};  // blue
-    h_mats[9] = {make_float3(0.08f, 0.08f, 0.30f), make_float3(0,0,0), MAT_DIFFUSE};  // dark blue
-
-    num_tris = 0;
-    h_tris = ArenaPush<Triangle>(arena, 256);  // enough for checker walls
-
-    // Floor (white)
-    add_quad(h_tris, num_tris,
-        make_float3(0, 0, 0), make_float3(5.55f, 0, 0),
-        make_float3(5.55f, 0, -5.55f), make_float3(0, 0, -5.55f), 0);
-
-    // Ceiling (white)
-    add_quad(h_tris, num_tris,
-        make_float3(0, 4.48f, 0), make_float3(0, 4.48f, -5.55f),
-        make_float3(5.55f, 4.48f, -5.55f), make_float3(5.55f, 4.48f, 0), 0);
-
-    // Back wall (blue checker)
-    add_checker_wall(h_tris, num_tris,
-        make_float3(0, 0, -5.55f), make_float3(5.55f, 0, -5.55f),
-        make_float3(5.55f, 4.48f, -5.55f), make_float3(0, 4.48f, -5.55f), 8, 9, 4);
-
-    // Left wall (red checker)
-    add_checker_wall(h_tris, num_tris,
-        make_float3(0, 0, 0), make_float3(0, 0, -5.55f),
-        make_float3(0, 4.48f, -5.55f), make_float3(0, 4.48f, 0), 1, 6, 4);
-
-    // Right wall (green checker)
-    add_checker_wall(h_tris, num_tris,
-        make_float3(5.55f, 0, 0), make_float3(5.55f, 4.48f, 0),
-        make_float3(5.55f, 4.48f, -5.55f), make_float3(5.55f, 0, -5.55f), 2, 7, 4);
-
-    // Light (small quad on ceiling, wound so normal faces DOWN into the room)
-    add_quad(h_tris, num_tris,
-        make_float3(2.13f, 4.47f, -2.27f), make_float3(2.13f, 4.47f, -3.32f),
-        make_float3(3.43f, 4.47f, -3.32f), make_float3(3.43f, 4.47f, -2.27f), 3);
-}
-
 // Extract area lights from the triangle list. Each pair of MAT_LIGHT triangles
 // (emitted by add_quad) is reconstructed as one quad light.
 static void build_area_lights(Arena *arena, const Triangle *tris, int num_tris,
