@@ -46,8 +46,8 @@
         }                                                                                         \
     } while (0)
 
-static int
-run_tests(Instance* d_instances, int num_instances, Material* d_mats) {
+static s32
+run_tests(Instance* d_instances, s32 num_instances, Material* d_mats) {
     TestResult* d_results = nullptr;
     HIP_CHECK(hipMalloc(&d_results, NUM_TESTS * sizeof(TestResult)));
     test_kernel<<<1, NUM_TESTS>>>(d_instances, num_instances, d_mats, d_results, NUM_TESTS);
@@ -57,8 +57,8 @@ run_tests(Instance* d_instances, int num_instances, Material* d_mats) {
     HIP_CHECK(hipMemcpy(h_results, d_results, NUM_TESTS * sizeof(TestResult), hipMemcpyDeviceToHost));
     HIP_CHECK(hipFree(d_results));
 
-    int failures = 0;
-    for (int i = 0; i < NUM_TESTS; i++) {
+    s32 failures = 0;
+    for (s32 i = 0; i < NUM_TESTS; i++) {
         const TestResult& r = h_results[i];
         if (r.pass == 1) {
             printf("  [PASS] test %d\n", r.test_id);
@@ -74,11 +74,11 @@ run_tests(Instance* d_instances, int num_instances, Material* d_mats) {
 int
 main(int argc, char** argv) {
     b32 test_mode = false;
-    for (int i = 1; i < argc; i++)
+    for (s32 i = 1; i < argc; i++)
         if (strcmp(argv[i], "--test") == 0) test_mode = true;
 
-    constexpr int WIDTH = 1920;
-    constexpr int HEIGHT = 1080;
+    constexpr s32 WIDTH = 1920;
+    constexpr s32 HEIGHT = 1080;
 
     // --- SDL3 init ---
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -124,11 +124,11 @@ main(int argc, char** argv) {
     printf("Scene: %d meshes, %d instances, %d materials\n", scene.num_meshes, scene.num_instances, scene.num_mats);
 
     // --- Build BVH per mesh and upload ---
-    for (int mi = 0; mi < scene.num_meshes; mi++) {
+    for (s32 mi = 0; mi < scene.num_meshes; mi++) {
         Mesh& m = scene.meshes[mi];
         printf("  Mesh %d: building BVH for %d tris...\n", mi, m.num_tris);
         BVHNode* sw_nodes = nullptr;
-        int num_sw = 0;
+        s32 num_sw = 0;
         build_bvh(scratch, m.tris, m.num_tris, sw_nodes, num_sw);
         printf("  Mesh %d: SW BVH done (%d nodes), building HW BVH...\n", mi, num_sw);
         HWBvh hw = build_hw_bvh(scratch, sw_nodes, num_sw, m.tris, m.num_tris);
@@ -166,7 +166,7 @@ main(int argc, char** argv) {
 
     // --- Build area lights (from mesh 0, which contains world-space ground+light) ---
     AreaLight* h_lights = nullptr;
-    int num_lights = 0;
+    s32 num_lights = 0;
     if (scene.num_meshes > 0) {
         Mesh& m0 = scene.meshes[0];
         build_area_lights(scratch, m0.tris, m0.num_tris, scene.mats, h_lights, num_lights);
@@ -181,7 +181,7 @@ main(int argc, char** argv) {
 
     // --- Build GPU instance array ---
     Instance* h_instances = ArenaPush<Instance>(scratch, scene.num_instances);
-    for (int ii = 0; ii < scene.num_instances; ii++) {
+    for (s32 ii = 0; ii < scene.num_instances; ii++) {
         const Scene::InstanceDesc& desc = scene.instances[ii];
         Mesh& m = scene.meshes[desc.mesh_idx];
         Instance& inst = h_instances[ii];
@@ -196,7 +196,7 @@ main(int argc, char** argv) {
     Instance* d_instances = nullptr;
     HIP_CHECK(hipMalloc(&d_instances, scene.num_instances * sizeof(Instance)));
     HIP_CHECK(hipMemcpy(d_instances, h_instances, scene.num_instances * sizeof(Instance), hipMemcpyHostToDevice));
-    int num_instances = scene.num_instances;
+    s32 num_instances = scene.num_instances;
 
     // Upload materials
     Material* d_mats = nullptr;
@@ -204,17 +204,17 @@ main(int argc, char** argv) {
     HIP_CHECK(hipMemcpy(d_mats, scene.mats, scene.num_mats * sizeof(Material), hipMemcpyHostToDevice));
 
     if (test_mode) {
-        int failures = run_tests(d_instances, num_instances, d_mats);
+        s32 failures = run_tests(d_instances, num_instances, d_mats);
         return failures > 0;
     }
 
     // Save GPU pointers before freeing arena (scene.meshes lives in scratch)
-    int num_meshes = scene.num_meshes;
+    s32 num_meshes = scene.num_meshes;
     struct {
         Triangle* d_tris;
         u8* d_hw_bvh;
     } mesh_gpu[16];
-    for (int mi = 0; mi < num_meshes && mi < 16; mi++) {
+    for (s32 mi = 0; mi < num_meshes && mi < 16; mi++) {
         mesh_gpu[mi].d_tris = scene.meshes[mi].d_tris;
         mesh_gpu[mi].d_hw_bvh = scene.meshes[mi].d_hw_bvh;
     }
@@ -268,7 +268,7 @@ main(int argc, char** argv) {
     f32 avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
     constexpr f32 EMA_ALPHA = 0.2f;
     b32 show_debug = true;
-    int debug_mode = 0;  // 0=off, 1=BVH heatmap, 2=normals
+    s32 debug_mode = 0;  // 0=off, 1=BVH heatmap, 2=normals
 
     // --- Camera ---
     Camera cam = scene.cam;
@@ -279,7 +279,7 @@ main(int argc, char** argv) {
     b32 mouse_captured = false;
     f32 move_speed = 3.0f;
     f32 look_speed = 0.003f;
-    int frame = 0;
+    s32 frame = 0;
 
     // --- Main loop ---
     b32 running = true;
@@ -317,7 +317,7 @@ main(int argc, char** argv) {
                     }
                     if (ev.key.scancode == SDL_SCANCODE_R) cam = scene.cam;
                     if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
-                        int mode = ev.key.scancode - SDL_SCANCODE_1 + 1;
+                        s32 mode = ev.key.scancode - SDL_SCANCODE_1 + 1;
                         debug_mode = (debug_mode == mode) ? 0 : mode;
                         const char* names[] = {"off",   "BVH heatmap", "overdraw", "normals",
                                                "depth", "wireframe",   "checker"};
@@ -415,7 +415,7 @@ main(int argc, char** argv) {
         frame++;
 
         if (denoiser_active) {
-            int n = WIDTH * HEIGHT;
+            s32 n = WIDTH * HEIGHT;
             pack_color_kernel<<<(n + 255) / 256, 256>>>(d_accum, (float3*)oidn_color.getData(), n);
             HIP_CHECK(hipMemcpy(oidn_albedo.getData(), d_albedo, oidn_buf_size, hipMemcpyDeviceToDevice));
             HIP_CHECK(hipMemcpy(oidn_normal.getData(), d_normal, oidn_buf_size, hipMemcpyDeviceToDevice));
@@ -434,7 +434,7 @@ main(int argc, char** argv) {
             FILE* f = fopen("frame.ppm", "wb");
             if (f) {
                 fprintf(f, "P6\n%d %d\n255\n", WIDTH, HEIGHT);
-                for (int i = 0; i < WIDTH * HEIGHT; i++) {
+                for (s32 i = 0; i < WIDTH * HEIGHT; i++) {
                     u32 px = h_framebuffer[i];
                     u8 rgb[3] = {(u8)(px & 0xFF), (u8)((px >> 8) & 0xFF), (u8)((px >> 16) & 0xFF)};
                     fwrite(rgb, 1, 3, f);
@@ -473,7 +473,7 @@ main(int argc, char** argv) {
     HIP_CHECK(hipFree(d_tri_hits));
     HIP_CHECK(hipFree(d_albedo));
     HIP_CHECK(hipFree(d_normal));
-    for (int mi = 0; mi < num_meshes; mi++) {
+    for (s32 mi = 0; mi < num_meshes; mi++) {
         HIP_CHECK(hipFree(mesh_gpu[mi].d_tris));
         HIP_CHECK(hipFree(mesh_gpu[mi].d_hw_bvh));
     }
