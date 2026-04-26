@@ -3,7 +3,7 @@
 
 // Forward declaration — defined in pathtrace.hip
 __device__ inline b32 trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* mats,
-                                   HitInfo& hit, int& local_box, int& local_tri);
+                                  HitInfo& hit, int& local_box, int& local_tri);
 
 // Helper: generate primary ray for pixel (x, y), no jitter
 __device__ inline Ray
@@ -21,8 +21,7 @@ debug_primary_ray(int x, int y, int width, int height, Camera cam) {
 // Helper: write RGB float3 [0,1] to ABGR8888 framebuffer
 __device__ inline void
 write_pixel(u32* framebuffer, int idx, float3 c) {
-    framebuffer[idx] =
-        (0xFFu << 24) | ((u8)(c.z * 255.f) << 16) | ((u8)(c.y * 255.f) << 8) | (u8)(c.x * 255.f);
+    framebuffer[idx] = (0xFFu << 24) | ((u8)(c.z * 255.f) << 16) | ((u8)(c.y * 255.f) << 8) | (u8)(c.x * 255.f);
 }
 
 // Helper: heatmap color (0 = black → blue → green → yellow → red = 1)
@@ -46,8 +45,7 @@ heatmap(f32 t) {
 
 // Debug mode 1: BVH traversal heatmap (box nodes visited per ray)
 __global__ void
-debug_bvh_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances,
-                 int num_instances) {
+debug_bvh_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances, int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -88,14 +86,13 @@ debug_overdraw_kernel(u32* framebuffer, int width, int height, Camera cam, const
 #endif
     }
 
-    // 1 hit = ideal (blue), num_instances hits = worst (red)
-    write_pixel(framebuffer, y * width + x, heatmap((f32)(hit_count - 1) / fmaxf((f32)(num_instances - 1), 1.f)));
+    // 0 hits = black (miss), 1 hit = blue, num_instances hits = red
+    write_pixel(framebuffer, y * width + x, heatmap(hit_count / fmaxf((f32)(num_instances - 1), 1.f)));
 }
 
 // Debug mode 3: world-space normals mapped to RGB
 __global__ void
-debug_normal_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances,
-                    int num_instances) {
+debug_normal_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances, int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -116,8 +113,7 @@ debug_normal_kernel(u32* framebuffer, int width, int height, Camera cam, const I
 
 // Debug mode 4: depth (near = white, far = black)
 __global__ void
-debug_depth_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances,
-                   int num_instances) {
+debug_depth_kernel(u32* framebuffer, int width, int height, Camera cam, const Instance* instances, int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -198,4 +194,3 @@ debug_checker_kernel(u32* framebuffer, int width, int height, Camera cam, const 
 
     write_pixel(framebuffer, y * width + x, c);
 }
-
