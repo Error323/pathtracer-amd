@@ -11,7 +11,7 @@ static Scene build_scene_sanmiguel(Arena *arena) {
     s.num_mats = 2;
     s.mats = ArenaPush<Material>(arena, s.num_mats);
     s.mats[0] = {make_float3(0.55f, 0.53f, 0.50f), make_float3(0,0,0), MAT_DIFFUSE};  // warm grey
-    s.mats[1] = {make_float3(1, 0.95f, 0.8f), make_float3(300, 285, 225), MAT_LIGHT};  // sun
+    s.mats[1] = {make_float3(1, 0.95f, 0.8f), make_float3(300/300.f, 285/300.f, 225/300.f), MAT_LIGHT};  // sun
 
     // --- Single mesh: san miguel + light (all pre-transformed, world space) ---
     s.num_meshes = 1;

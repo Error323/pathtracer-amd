@@ -11,7 +11,7 @@ static Scene build_scene_showcase(Arena *arena) {
     s.num_mats = 7;
     s.mats = ArenaPush<Material>(arena, s.num_mats);
     s.mats[0] = {make_float3(0.5f, 0.48f, 0.45f), make_float3(0,0,0), MAT_DIFFUSE};   // grey plane
-    s.mats[1] = {make_float3(1, 1, 1), make_float3(8, 7.5f, 6), MAT_LIGHT};            // warm light
+    s.mats[1] = {make_float3(1, 1, 1), make_float3(8/3.f, 7.5f/3.f, 6/3.f), MAT_LIGHT};            // warm light
     s.mats[2] = {make_float3(0.1f, 0.6f, 0.15f), make_float3(0,0,0), MAT_PLASTIC};     // green plastic dragon
     //s.mats[3] = {make_float3(0.9f, 0.9f, 0.9f), make_float3(0,0,0), MAT_GLASS};        // glass dragon
     s.mats[3] = {make_float3(0.95f, 0.8f, 0.3f), make_float3(0,0,0), MAT_METAL};       // gold metal sphere
@@ -39,8 +39,8 @@ static Scene build_scene_showcase(Arena *arena) {
             make_float3(14, 0, -14), make_float3(-8, 0, -14), 0);
         // Area light (facing down)
         add_quad(m.tris, m.num_tris,
-            make_float3(1.0f, 7.0f, -1.0f), make_float3(1.0f, 7.0f, -5.0f),
-            make_float3(5.0f, 7.0f, -5.0f), make_float3(5.0f, 7.0f, -1.0f), 1);
+            make_float3(1.0f, 5.0f, -1.0f), make_float3(1.0f, 5.0f, -5.0f),
+            make_float3(5.0f, 5.0f, -5.0f), make_float3(5.0f, 5.0f, -1.0f), 1);
     }
 
     // Mesh 1: dragon (model-local, untransformed)

@@ -1,8 +1,8 @@
 #pragma once
 #include "../bvh.h"
+#include "../constants.h"
 #include "../math.h"
 #include "../scene.h"
-#include "../constants.h"
 #include "traverse_sw.hip"
 #ifdef USE_HW_RT
 #include "traverse_hw.hip"
@@ -102,10 +102,9 @@ power_heuristic(float pdf_a, float pdf_b) {
 // MIS light sample: explicitly sample a light and return the weighted contribution.
 // The BSDF MIS term is handled in the main loop when the next bounce hits a light.
 __device__ inline float3
-mis_sample_light(float3 hit_pos, float3 n, float3 albedo,
-                 const AreaLight* lights, int num_lights,
-                 const Instance* instances, int num_instances, const Material* mats,
-                 int& local_box, int& local_tri, RNG& rng) {
+mis_sample_light(float3 hit_pos, float3 n, float3 albedo, const AreaLight* lights, int num_lights,
+                 const Instance* instances, int num_instances, const Material* mats, int& local_box, int& local_tri,
+                 RNG& rng) {
     if (num_lights <= 0) return make_float3(0, 0, 0);
 
     int li = (int)(rng.next() * num_lights);
@@ -118,19 +117,18 @@ mis_sample_light(float3 hit_pos, float3 n, float3 albedo,
     float dist = sqrtf(dist2);
     float3 light_dir = to_light * (1.f / dist);
 
-    float cos_hit   = dot(n, light_dir);
+    float cos_hit = dot(n, light_dir);
     float cos_light = dot(light.normal, light_dir * -1.f);
 
     if (cos_hit <= 0.f || cos_light <= 0.f) return make_float3(0, 0, 0);
 
     Ray shadow = make_ray(hit_pos + n * RAY_EPSILON, light_dir);
     HitInfo shadow_hit;
-    bool blocked = trace_scene(shadow, instances, num_instances, mats,
-                               shadow_hit, local_box, local_tri);
+    bool blocked = trace_scene(shadow, instances, num_instances, mats, shadow_hit, local_box, local_tri);
     if (blocked && shadow_hit.t < dist - SHADOW_BIAS) return make_float3(0, 0, 0);
 
     float pdf_light = cos_light / (dist2 * light.area) / (float)num_lights;
-    float pdf_bsdf  = cos_hit / (float)M_PI;
+    float pdf_bsdf = cos_hit / (float)M_PI;
     float w = power_heuristic(pdf_light, pdf_bsdf);
     float3 brdf = albedo * (1.f / (float)M_PI);
     return vmul(brdf, light.emission) * (cos_hit * w / pdf_light);
@@ -139,9 +137,8 @@ mis_sample_light(float3 hit_pos, float3 n, float3 albedo,
 // Compute MIS BSDF weight when a diffuse BSDF sample hits a light.
 // Called from the main loop when the next trace finds a MAT_LIGHT.
 __device__ inline float3
-mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal,
-                   float hit_t, float3 light_emission, float light_area,
-                   int num_lights, float3 surface_normal) {
+mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal, float hit_t, float3 light_emission,
+                   float light_area, int num_lights, float3 surface_normal) {
     float cos_bsdf = dot(surface_normal, ray_dir);
     if (cos_bsdf <= 0.f) return make_float3(0, 0, 0);
 
@@ -158,10 +155,9 @@ mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal,
 
 __global__ void
 pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, int frame, Camera cam,
-                 const Material* mats, const Instance* instances, int num_instances,
-                 const AreaLight* lights, int num_lights,
-                 float3* albedo_buf, float3* normal_buf,
-                 uint32_t* box_hit_count, uint32_t* tri_hit_count, int max_bounces) {
+                 const Material* mats, const Instance* instances, int num_instances, const AreaLight* lights,
+                 int num_lights, float3* albedo_buf, float3* normal_buf, uint32_t* box_hit_count,
+                 uint32_t* tri_hit_count, int max_bounces) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -240,19 +236,20 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 float light_area = lights[0].area;  // TODO: match by emission for multi-light
                 for (int li = 0; li < num_lights; li++) {
                     float3 d = lights[li].emission - mat.emission;
-                    if (dot(d, d) < 0.01f) { light_area = lights[li].area; break; }
+                    if (dot(d, d) < 0.01f) {
+                        light_area = lights[li].area;
+                        break;
+                    }
                 }
-                color += vmul(throughput, mis_bsdf_hit_light(
-                    prev_albedo, ray.dir, n, hit.t, mat.emission,
-                    light_area, num_lights, prev_normal));
+                color += vmul(throughput, mis_bsdf_hit_light(prev_albedo, ray.dir, n, hit.t, mat.emission, light_area,
+                                                             num_lights, prev_normal));
             }
             break;
         }
 
         if (mat.type == MAT_DIFFUSE) {
-            color += vmul(throughput, mis_sample_light(hit_pos, n, mat.albedo,
-                lights, num_lights, instances, num_instances, mats,
-                local_box, local_tri, rng));
+            color += vmul(throughput, mis_sample_light(hit_pos, n, mat.albedo, lights, num_lights, instances,
+                                                       num_instances, mats, local_box, local_tri, rng));
             prev_albedo = mat.albedo;
             prev_normal = n;
             throughput = vmul(throughput, mat.albedo);
@@ -295,9 +292,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 prev_was_delta = true;  // glossy specular, treat as delta
             } else {
                 // Diffuse (colored) — MIS light sample, same as MAT_DIFFUSE
-                color += vmul(throughput, mis_sample_light(hit_pos, n, mat.albedo,
-                    lights, num_lights, instances, num_instances, mats,
-                    local_box, local_tri, rng));
+                color += vmul(throughput, mis_sample_light(hit_pos, n, mat.albedo, lights, num_lights, instances,
+                                                           num_instances, mats, local_box, local_tri, rng));
                 prev_albedo = mat.albedo;
                 prev_normal = n;
                 throughput = vmul(throughput, mat.albedo);
@@ -312,7 +308,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             float3 f0 = mat.albedo;  // metals: F0 = albedo color
             // Schlick per-channel: F = F0 + (1-F0)*(1-cos)^5
             float one_minus_cos5 = powf(1.0f - cos_theta, 5.0f);
-            float3 fresnel = f0 + (make_float3(1,1,1) - f0) * one_minus_cos5;
+            float3 fresnel = f0 + (make_float3(1, 1, 1) - f0) * one_minus_cos5;
             throughput = vmul(throughput, fresnel);
             float3 d = reflect(ray.dir, n);
             d = normalize(d + sample_hemisphere_cosine(d, rng) * roughness);
