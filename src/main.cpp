@@ -127,12 +127,10 @@ main(int argc, char** argv) {
     for (int mi = 0; mi < scene.num_meshes; mi++) {
         Mesh& m = scene.meshes[mi];
         printf("  Mesh %d: building BVH for %d tris...\n", mi, m.num_tris);
-        fflush(stdout);
         BVHNode* sw_nodes = nullptr;
         int num_sw = 0;
         build_bvh(scratch, m.tris, m.num_tris, sw_nodes, num_sw);
         printf("  Mesh %d: SW BVH done (%d nodes), building HW BVH...\n", mi, num_sw);
-        fflush(stdout);
         HWBvh hw = build_hw_bvh(scratch, sw_nodes, num_sw, m.tris, m.num_tris);
         m.hw_bvh_data = hw.data;
         m.hw_bvh_size = hw.size;
@@ -140,38 +138,28 @@ main(int argc, char** argv) {
 
         // Upload triangles and HW BVH to GPU
         printf("  Mesh %d: uploading %d tris + %zu bytes BVH to GPU...\n", mi, m.num_tris, hw.size);
-        fflush(stdout);
         HIP_CHECK(hipMalloc(&m.d_tris, m.num_tris * sizeof(Triangle)));
         printf("  Mesh %d: d_tris allocated\n", mi);
-        fflush(stdout);
         HIP_CHECK(hipMalloc(&m.d_hw_bvh, hw.size));
         printf("  Mesh %d: d_hw_bvh allocated\n", mi);
-        fflush(stdout);
         printf("  Mesh %d: hipMemcpy tris (src=%p, dst=%p, %zu bytes)...\n", mi, (void*)m.tris, (void*)m.d_tris,
                m.num_tris * sizeof(Triangle));
-        fflush(stdout);
         HIP_CHECK(hipMemcpy(m.d_tris, m.tris, m.num_tris * sizeof(Triangle), hipMemcpyHostToDevice));
         printf("  Mesh %d: tris copied\n", mi);
-        fflush(stdout);
         HIP_CHECK(hipMemcpy(m.d_hw_bvh, hw.data, hw.size, hipMemcpyHostToDevice));
         printf("  Mesh %d: BVH copied\n", mi);
-        fflush(stdout);
 
         // Build BVH resource descriptor
         printf("  Mesh %d: building descriptor (d_hw_bvh=%p)...\n", mi, (void*)m.d_hw_bvh);
-        fflush(stdout);
         uint64_t gpu_addr = (uint64_t)(uintptr_t)m.d_hw_bvh;
         uint64_t size_m1 = (hw.size / 8) - 1;
         printf("  Mesh %d: gpu_addr=0x%llx size_m1=%llu\n", mi, (unsigned long long)gpu_addr,
                (unsigned long long)size_m1);
-        fflush(stdout);
         uint32_t desc_raw[4];
         make_bvh_descriptor(gpu_addr, size_m1, desc_raw);
         printf("  Mesh %d: descriptor built\n", mi);
-        fflush(stdout);
         memcpy(m.hw_desc_raw, desc_raw, sizeof(desc_raw));
         printf("  Mesh %d: hw_desc assigned\n", mi);
-        fflush(stdout);
 
         printf("  Mesh %d: %d tris, BVH %zu bytes\n", mi, m.num_tris, hw.size);
     }
