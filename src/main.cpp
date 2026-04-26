@@ -106,8 +106,8 @@ main(int argc, char** argv) {
     }
 
     // --- Memory arenas ---
-    Arena* permanent = ArenaAlloc(MiB(16), KiB(64));  // framebuffer, lives until exit
-    Arena* scratch = ArenaAlloc(GiB(8), MiB(4));      // scene + BVH data, freed after GPU upload
+    Arena* permanent = ArenaAlloc(PERMANENT_ARENA_RESERVE, PERMANENT_ARENA_COMMIT);
+    Arena* scratch = ArenaAlloc(SCRATCH_ARENA_RESERVE, SCRATCH_ARENA_COMMIT);
 
     // --- Build scene ---
     Scene scene;
