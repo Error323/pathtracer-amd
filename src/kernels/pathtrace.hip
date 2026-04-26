@@ -169,8 +169,8 @@ mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal, f32 
 __global__ void
 pathtrace_kernel(float4* accum, u32* framebuffer, int width, int height, int frame, Camera cam,
                  const Material* mats, const Instance* instances, int num_instances, const AreaLight* lights,
-                 int num_lights, float3* albedo_buf, float3* normal_buf, u32* box_hit_count,
-                 u32* tri_hit_count, int max_bounces) {
+                 int num_lights, float3* albedo_buf, float3* normal_buf, PathtraceStats* stats,
+                 int max_bounces) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -342,8 +342,8 @@ pathtrace_kernel(float4* accum, u32* framebuffer, int width, int height, int fra
     color.z = fminf(color.z, FIREFLY_CLAMP);
 
     // Stats
-    atomicAdd(box_hit_count, (u32)local_box);
-    atomicAdd(tri_hit_count, (u32)local_tri);
+    atomicAdd(&stats->box_hits, (u32)local_box);
+    atomicAdd(&stats->tri_hits, (u32)local_tri);
 
     // Denoiser aux buffers
     albedo_buf[idx] = first_albedo;

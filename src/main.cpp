@@ -261,10 +261,9 @@ main(int argc, char** argv) {
     b32 denoiser_active = false;
 
     // --- Stats counters ---
-    u32 *d_box_hits = nullptr, *d_tri_hits = nullptr;
-    HIP_CHECK(hipMalloc(&d_box_hits, sizeof(u32)));
-    HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(u32)));
-    u32 h_box_hits = 0, h_tri_hits = 0;
+    PathtraceStats* d_stats = nullptr;
+    HIP_CHECK(hipMalloc(&d_stats, sizeof(PathtraceStats)));
+    PathtraceStats h_stats = {};
     f32 avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
     constexpr f32 EMA_ALPHA = 0.2f;
     b32 show_debug = true;
@@ -374,8 +373,7 @@ main(int argc, char** argv) {
         }
 
         // Render
-        HIP_CHECK(hipMemset(d_box_hits, 0, sizeof(u32)));
-        HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(u32)));
+        HIP_CHECK(hipMemset(d_stats, 0, sizeof(PathtraceStats)));
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         switch (debug_mode) {
@@ -400,18 +398,17 @@ main(int argc, char** argv) {
             default:
                 pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame, cam, d_mats,
                                                   d_instances, num_instances, d_lights, num_lights, d_albedo, d_normal,
-                                                  d_box_hits, d_tri_hits, denoiser_active ? 4 : 8);
+                                                  d_stats, denoiser_active ? 4 : 8);
                 break;
         }
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {
-            HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(u32), hipMemcpyDeviceToHost));
-            HIP_CHECK(hipMemcpy(&h_tri_hits, d_tri_hits, sizeof(u32), hipMemcpyDeviceToHost));
+            HIP_CHECK(hipMemcpy(&h_stats, d_stats, sizeof(PathtraceStats), hipMemcpyDeviceToHost));
         }
         f32 ms = dt * 1000.0f;
         avg_ms = avg_ms * (1.f - EMA_ALPHA) + ms * EMA_ALPHA;
-        avg_box = avg_box * (1.f - EMA_ALPHA) + (f32)h_box_hits * EMA_ALPHA;
-        avg_tri = avg_tri * (1.f - EMA_ALPHA) + (f32)h_tri_hits * EMA_ALPHA;
+        avg_box = avg_box * (1.f - EMA_ALPHA) + (f32)h_stats.box_hits * EMA_ALPHA;
+        avg_tri = avg_tri * (1.f - EMA_ALPHA) + (f32)h_stats.tri_hits * EMA_ALPHA;
         frame++;
 
         if (denoiser_active) {
@@ -469,8 +466,7 @@ main(int argc, char** argv) {
     ArenaFree(permanent);
     HIP_CHECK(hipFree(d_framebuffer));
     HIP_CHECK(hipFree(d_accum));
-    HIP_CHECK(hipFree(d_box_hits));
-    HIP_CHECK(hipFree(d_tri_hits));
+    HIP_CHECK(hipFree(d_stats));
     HIP_CHECK(hipFree(d_albedo));
     HIP_CHECK(hipFree(d_normal));
     for (s32 mi = 0; mi < num_meshes; mi++) {

@@ -85,6 +85,12 @@ struct Scene {
     Camera cam;
 };
 
+// GPU stats counters (passed to kernel, read back by host)
+struct PathtraceStats {
+    u32 box_hits;
+    u32 tri_hits;
+};
+
 // Helper: add a quad as 2 triangles
 static inline void
 add_quad(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, u32 mat) {
