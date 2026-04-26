@@ -9,7 +9,7 @@ PlatformVirtualCommit(void* address, size_t size) {
     return address;
 }
 
-static bool
+static b32
 PlatformVirtualFree(void* address, size_t size) {
     return munmap(address, size) == 0;
 }

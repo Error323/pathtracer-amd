@@ -91,7 +91,7 @@ build_scene_showcase(Arena* arena) {
     s.cam.pos = make_float3(3.0f, 2.5f, 3.0f);
     s.cam.yaw = -0.05f;
     s.cam.pitch = -0.25f;
-    s.cam.fov = DEFAULT_FOV_DEG * (float)M_PI / 180.0f;
+    s.cam.fov = DEFAULT_FOV_DEG * (f32)M_PI / 180.0f;
     s.cam.aperture = 0;
     s.cam.focus_dist = DEFAULT_FOCUS_DIST;
 

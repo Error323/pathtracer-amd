@@ -13,18 +13,18 @@ operator-(float3 a) {
     return make_float3(-a.x, -a.y, -a.z);
 }
 __host__ __device__ inline float3
-operator*(float3 a, float s) {
+operator*(float3 a, f32 s) {
     return make_float3(a.x * s, a.y * s, a.z * s);
 }
 __host__ __device__ inline float3
-operator*(float s, float3 a) {
+operator*(f32 s, float3 a) {
     return make_float3(a.x * s, a.y * s, a.z * s);
 }
 __host__ __device__ inline float3
 vmul(float3 a, float3 b) {
     return make_float3(a.x * b.x, a.y * b.y, a.z * b.z);
 }
-__host__ __device__ inline float
+__host__ __device__ inline f32
 dot(float3 a, float3 b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
@@ -32,7 +32,7 @@ __host__ __device__ inline float3
 cross(float3 a, float3 b) {
     return make_float3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
 }
-__host__ __device__ inline float
+__host__ __device__ inline f32
 length(float3 v) {
     return sqrtf(dot(v, v));
 }
@@ -54,18 +54,18 @@ reflect(float3 v, float3 n) {
     return v - n * (2.0f * dot(v, n));
 }
 
-__host__ __device__ inline bool
-refract(float3 v, float3 n, float eta, float3& out) {
-    float cosi = -dot(v, n);
-    float sin2t = eta * eta * (1.0f - cosi * cosi);
+__host__ __device__ inline b32
+refract(float3 v, float3 n, f32 eta, float3& out) {
+    f32 cosi = -dot(v, n);
+    f32 sin2t = eta * eta * (1.0f - cosi * cosi);
     if (sin2t > 1.0f) return false;
     out = v * eta + n * (eta * cosi - sqrtf(1.0f - sin2t));
     return true;
 }
 
-__host__ __device__ inline float
-schlick(float cosine, float ior) {
-    float r0 = (1.0f - ior) / (1.0f + ior);
+__host__ __device__ inline f32
+schlick(f32 cosine, f32 ior) {
+    f32 r0 = (1.0f - ior) / (1.0f + ior);
     r0 *= r0;
     return r0 + (1.0f - r0) * powf(1.0f - cosine, 5.0f);
 }
@@ -73,7 +73,7 @@ schlick(float cosine, float ior) {
 // ─── 4x4 matrix (row-major) ────────────────────────────────────────────────
 
 struct float4x4 {
-    float m[4][4];
+    f32 m[4][4];
 };
 
 __host__ __device__ inline float4x4
@@ -84,7 +84,7 @@ mat4_identity() {
 }
 
 __host__ __device__ inline float4x4
-mat4_translate(float tx, float ty, float tz) {
+mat4_translate(f32 tx, f32 ty, f32 tz) {
     float4x4 r = mat4_identity();
     r.m[0][3] = tx;
     r.m[1][3] = ty;
@@ -93,7 +93,7 @@ mat4_translate(float tx, float ty, float tz) {
 }
 
 __host__ __device__ inline float4x4
-mat4_scale(float sx, float sy, float sz) {
+mat4_scale(f32 sx, f32 sy, f32 sz) {
     float4x4 r = {};
     r.m[0][0] = sx;
     r.m[1][1] = sy;
@@ -103,9 +103,9 @@ mat4_scale(float sx, float sy, float sz) {
 }
 
 __host__ __device__ inline float4x4
-mat4_rotate_y(float deg) {
-    float rad = deg * (float)M_PI / 180.f;
-    float c = cosf(rad), s = sinf(rad);
+mat4_rotate_y(f32 deg) {
+    f32 rad = deg * (f32)M_PI / 180.f;
+    f32 c = cosf(rad), s = sinf(rad);
     float4x4 r = mat4_identity();
     r.m[0][0] = c;
     r.m[0][2] = s;
@@ -150,8 +150,8 @@ mul_normal(const float4x4& m, float3 n) {
 // General 4x4 inverse (cofactor method, CPU only — used at scene build time)
 static inline float4x4
 mat4_inverse(const float4x4& m) {
-    const float* s = &m.m[0][0];
-    float inv[16], det;
+    const f32* s = &m.m[0][0];
+    f32 inv[16], det;
 
     inv[0] = s[5] * s[10] * s[15] - s[5] * s[11] * s[14] - s[9] * s[6] * s[15] + s[9] * s[7] * s[14] +
              s[13] * s[6] * s[11] - s[13] * s[7] * s[10];
@@ -183,11 +183,11 @@ mat4_inverse(const float4x4& m) {
              s[8] * s[2] * s[7] - s[8] * s[3] * s[6];
     inv[11] = -s[0] * s[5] * s[11] + s[0] * s[7] * s[9] + s[4] * s[1] * s[11] - s[4] * s[3] * s[9] -
               s[8] * s[1] * s[7] + s[8] * s[3] * s[5];
-    inv[15] = s[0] * s[5] * s[10] - s[0] * s[6] * s[9] - s[4] * s[1] * s[10] + s[4] * s[2] * s[9] + s[8] * s[1] * s[6] -
-              s[8] * s[2] * s[5];
+    inv[15] = s[0] * s[5] * s[10] - s[0] * s[6] * s[9] - s[4] * s[1] * s[10] + s[4] * s[2] * s[9] +
+              s[8] * s[1] * s[6] - s[8] * s[2] * s[5];
 
     det = s[0] * inv[0] + s[1] * inv[4] + s[2] * inv[8] + s[3] * inv[12];
-    float inv_det = 1.0f / det;
+    f32 inv_det = 1.0f / det;
 
     float4x4 r;
     for (int i = 0; i < 16; i++) (&r.m[0][0])[i] = inv[i] * inv_det;
@@ -196,7 +196,7 @@ mat4_inverse(const float4x4& m) {
 
 // Convenience: build model_to_world from translate + rotate_y + uniform scale
 static inline float4x4
-mat4_trs(float3 translate, float rot_y_deg, float scale) {
+mat4_trs(float3 translate, f32 rot_y_deg, f32 scale) {
     return mat4_mul(mat4_translate(translate.x, translate.y, translate.z),
                     mat4_mul(mat4_rotate_y(rot_y_deg), mat4_scale(scale, scale, scale)));
 }

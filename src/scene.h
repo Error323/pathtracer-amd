@@ -1,4 +1,4 @@
-enum MaterialType : uint32_t {
+enum MaterialType : u32 {
     MAT_DIFFUSE = 0,
     MAT_MIRROR = 1,
     MAT_GLASS = 2,
@@ -19,22 +19,22 @@ struct AreaLight {
     float3 edge2;  // d - a
     float3 normal;
     float3 emission;
-    float area;
+    f32 area;
 };
 
 struct Triangle {
     float3 v0, v1, v2;
     float3 n0, n1, n2;  // per-vertex normals (for smooth shading)
-    uint32_t mat_id;
+    u32 mat_id;
 };
 
 struct Camera {
     float3 pos;
-    float yaw;
-    float pitch;
-    float fov;
-    float aperture;    // 0 = pinhole (no DOF)
-    float focus_dist;  // distance to focal plane
+    f32 yaw;
+    f32 pitch;
+    f32 fov;
+    f32 aperture;    // 0 = pinhole (no DOF)
+    f32 focus_dist;  // distance to focal plane
 
     __host__ __device__ void get_axes(float3& fwd, float3& right, float3& up) const {
         fwd = normalize(make_float3(sinf(yaw) * cosf(pitch), sinf(pitch), -cosf(yaw) * cosf(pitch)));
@@ -49,13 +49,13 @@ struct Mesh {
     Triangle* tris;
     int num_tris;
     // HW BVH (filled by build pipeline, not by scene builder)
-    uint8_t* hw_bvh_data;
+    u8* hw_bvh_data;
     size_t hw_bvh_size;
-    uint32_t hw_root_ptr;
+    u32 hw_root_ptr;
     // GPU pointers (filled after upload)
     Triangle* d_tris;
-    uint8_t* d_hw_bvh;
-    uint32_t hw_desc_raw[4];  // stored as raw u32 to avoid uint4 alignment issues in arenas
+    u8* d_hw_bvh;
+    u32 hw_desc_raw[4];  // stored as raw u32 to avoid uint4 alignment issues in arenas
 };
 
 // GPU-side instance: transform + BVH pointers. Passed to kernel as an array.
@@ -63,8 +63,8 @@ struct Instance {
     float4x4 world_to_model;  // ray transform (inverse of model_to_world)
     float4x4 model_to_world;  // normal transform (via transpose in mul_normal)
     uint4 bvh_desc;
-    uint32_t bvh_root;
-    uint32_t mat_offset;     // added to tri.mat_id for per-instance materials
+    u32 bvh_root;
+    u32 mat_offset;     // added to tri.mat_id for per-instance materials
     const Triangle* d_tris;  // GPU pointer to this mesh's triangles
 };
 
@@ -76,7 +76,7 @@ struct Scene {
     struct InstanceDesc {
         int mesh_idx;
         float4x4 model_to_world;
-        uint32_t mat_offset;
+        u32 mat_offset;
     };
     InstanceDesc* instances;
     int num_instances;
@@ -87,7 +87,7 @@ struct Scene {
 
 // Helper: add a quad as 2 triangles
 static inline void
-add_quad(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, uint32_t mat) {
+add_quad(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, u32 mat) {
     float3 n = normalize(cross(b - a, c - a));
     tris[count++] = {a, b, c, n, n, n, mat};
     tris[count++] = {a, c, d, n, n, n, mat};
@@ -96,15 +96,15 @@ add_quad(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, uin
 // Helper: subdivide a quad into an n×n checker grid with alternating materials.
 // Corners a,b,c,d must have consistent winding (same as add_quad).
 static void
-add_checker_wall(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, uint32_t mat_a, uint32_t mat_b,
+add_checker_wall(Triangle* tris, int& count, float3 a, float3 b, float3 c, float3 d, u32 mat_a, u32 mat_b,
                  int n) {
     for (int j = 0; j < n; j++) {
         for (int i = 0; i < n; i++) {
-            float u0 = (float)i / n, u1 = (float)(i + 1) / n;
-            float v0 = (float)j / n, v1 = (float)(j + 1) / n;
+            f32 u0 = (f32)i / n, u1 = (f32)(i + 1) / n;
+            f32 v0 = (f32)j / n, v1 = (f32)(j + 1) / n;
 
             // Bilinear interpolation of quad corners
-            auto bilerp = [&](float u, float v) {
+            auto bilerp = [&](f32 u, f32 v) {
                 return a * ((1 - u) * (1 - v)) + b * (u * (1 - v)) + c * (u * v) + d * ((1 - u) * v);
             };
 
@@ -113,7 +113,7 @@ add_checker_wall(Triangle* tris, int& count, float3 a, float3 b, float3 c, float
             float3 p11 = bilerp(u1, v1);
             float3 p01 = bilerp(u0, v1);
 
-            uint32_t mat = ((i + j) % 2 == 0) ? mat_a : mat_b;
+            u32 mat = ((i + j) % 2 == 0) ? mat_a : mat_b;
             add_quad(tris, count, p00, p10, p11, p01, mat);
         }
     }

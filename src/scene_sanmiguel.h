@@ -19,7 +19,7 @@ build_scene_sanmiguel(Arena* arena) {
     Triangle* mesh_tris = nullptr;
     int num_mesh = 0;
     load_obj(arena, "models/san-miguel-low-poly.obj", mesh_tris, num_mesh, 0);
-    float scale = 5.5f / 69.0f;
+    f32 scale = 5.5f / 69.0f;
     // Center x: raw center ≈ 12.25 → after scale ≈ 0.98
     // Center z: raw center ≈ 1.45 → after scale ≈ 0.12
     // Floor at y ≈ -0.3 → after scale ≈ -0.024
@@ -49,7 +49,7 @@ build_scene_sanmiguel(Arena* arena) {
     s.cam.pos = make_float3(2.78f, 0.5f, -1.5f);
     s.cam.yaw = -0.3f;
     s.cam.pitch = 0;
-    s.cam.fov = DEFAULT_FOV_DEG * (float)M_PI / 180.0f;
+    s.cam.fov = DEFAULT_FOV_DEG * (f32)M_PI / 180.0f;
     s.cam.aperture = 0;
     s.cam.focus_dist = DEFAULT_FOCUS_DIST;
 

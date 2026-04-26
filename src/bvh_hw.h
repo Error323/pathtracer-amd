@@ -3,12 +3,12 @@
 // bits 31:3 = (byte_offset_from_base >> 3)
 // byte_offset must be a multiple of 64 so type bits don't overlap.
 
-static constexpr uint32_t HW_NODE_BOX32 = 5u;     // float32 AABB node (128 bytes) — matches radv_bvh_node_box32
-static constexpr uint32_t HW_NODE_TRIANGLE = 0u;  // triangle node      (64 bytes) — matches radv_bvh_node_triangle
-static constexpr uint32_t HW_NODE_INVALID = 0xffffffffu;
+static constexpr u32 HW_NODE_BOX32 = 5u;     // float32 AABB node (128 bytes) — matches radv_bvh_node_box32
+static constexpr u32 HW_NODE_TRIANGLE = 0u;  // triangle node      (64 bytes) — matches radv_bvh_node_triangle
+static constexpr u32 HW_NODE_INVALID = 0xffffffffu;
 
-static inline uint32_t
-hw_ptr(uint32_t byte_off, uint32_t type) {
+static inline u32
+hw_ptr(u32 byte_off, u32 type) {
     // byte_off must be 64-byte aligned so (byte_off>>3) has bits 2:0 == 0
     return (byte_off >> 3u) | type;
 }
@@ -19,10 +19,10 @@ hw_ptr(uint32_t byte_off, uint32_t type) {
 //   - then AoS per-child AABB: [child][0=min/1=max][xyz] at bytes 16-111
 //   - flags/pad at bytes 112-127
 struct HWBoxNode {
-    uint32_t child[4];    // bytes   0-15  — child node pointers
-    float bbox[4][2][3];  // bytes  16-111 — [child][0=min,1=max][xyz]
-    uint32_t flags;       // byte  112     — reserved
-    uint32_t pad[3];      // bytes 116-127 — reserved
+    u32 child[4];    // bytes   0-15  — child node pointers
+    f32 bbox[4][2][3];  // bytes  16-111 — [child][0=min,1=max][xyz]
+    u32 flags;       // byte  112     — reserved
+    u32 pad[3];      // bytes 116-127 — reserved
 };
 static_assert(sizeof(HWBoxNode) == 128, "");
 
@@ -35,16 +35,16 @@ static_assert(sizeof(HWBoxNode) == 128, "");
 //   reserved2            byte  56
 //   id                   byte  60     — secondary ID slot, also set to tri_id
 struct HWTriNode {
-    float v0[3];         // byte  0  (12 bytes)
-    float v1[3];         // byte 12  (12 bytes)
-    float v2[3];         // byte 24  (12 bytes)
-    uint32_t reserved0;  // byte 36  — was tri_id; hardware does NOT read this for DW2
-    uint32_t geom_id;    // byte 40  — geometry_id_and_flags, set to 0
-    uint32_t reserved1;  // byte 44
-    uint32_t tri_id;     // byte 48  — triangle_id: returned as DW2 on hit
-    uint32_t reserved2;  // byte 52
-    uint32_t reserved3;  // byte 56
-    uint32_t id;         // byte 60  — secondary tri_id copy (RADV 'id' field)
+    f32 v0[3];         // byte  0  (12 bytes)
+    f32 v1[3];         // byte 12  (12 bytes)
+    f32 v2[3];         // byte 24  (12 bytes)
+    u32 reserved0;  // byte 36  — was tri_id; hardware does NOT read this for DW2
+    u32 geom_id;    // byte 40  — geometry_id_and_flags, set to 0
+    u32 reserved1;  // byte 44
+    u32 tri_id;     // byte 48  — triangle_id: returned as DW2 on hit
+    u32 reserved2;  // byte 52
+    u32 reserved3;  // byte 56
+    u32 id;         // byte 60  — secondary tri_id copy (RADV 'id' field)
 };
 static_assert(sizeof(HWTriNode) == 64, "");
 
@@ -92,9 +92,9 @@ count_hw_nodes(const BVHNode* sw, int idx, int& n_internal, int& n_leaf) {
 }
 
 // Recursive builder — returns the hardware node pointer for this subtree.
-static uint32_t
+static u32
 build_hw_recursive(const BVHNode* sw, int sw_idx, const Triangle* tris, HWBoxNode* box_nodes, int& box_count,
-                   HWTriNode* tri_nodes, int& tri_count, uint32_t tri_base_off) {
+                   HWTriNode* tri_nodes, int& tri_count, u32 tri_base_off) {
     const BVHNode& sw_node = sw[sw_idx];
 
     if (sw_node.tri_idx >= 0) {
@@ -114,12 +114,12 @@ build_hw_recursive(const BVHNode* sw, int sw_idx, const Triangle* tris, HWBoxNod
         tn.reserved0 = 0;
         tn.geom_id = 0;
         tn.reserved1 = 0;
-        tn.tri_id = (uint32_t)sw_node.tri_idx;  // byte 48: DW2 on hit
+        tn.tri_id = (u32)sw_node.tri_idx;  // byte 48: DW2 on hit
         tn.reserved2 = 0;
         tn.reserved3 = 0;
-        tn.id = (uint32_t)sw_node.tri_idx;  // byte 60: secondary copy
+        tn.id = (u32)sw_node.tri_idx;  // byte 60: secondary copy
 
-        uint32_t byte_off = tri_base_off + (uint32_t)(ti * 64);
+        u32 byte_off = tri_base_off + (u32)(ti * 64);
         return hw_ptr(byte_off, HW_NODE_TRIANGLE);
     }
 
@@ -130,7 +130,7 @@ build_hw_recursive(const BVHNode* sw, int sw_idx, const Triangle* tris, HWBoxNod
     int bi = box_count++;  // reserve slot before recursing
 
     // Recurse on each effective child
-    uint32_t child_ptrs[4];
+    u32 child_ptrs[4];
     for (int i = 0; i < nc; i++)
         child_ptrs[i] =
             build_hw_recursive(sw, children[i], tris, box_nodes, box_count, tri_nodes, tri_count, tri_base_off);
@@ -156,23 +156,23 @@ build_hw_recursive(const BVHNode* sw, int sw_idx, const Triangle* tris, HWBoxNod
         bn.child[i] = HW_NODE_INVALID;
     }
 
-    uint32_t byte_off = (uint32_t)(bi * 128);
+    u32 byte_off = (u32)(bi * 128);
     return hw_ptr(byte_off, HW_NODE_BOX32);
 }
 
 struct HWBvhStats {
     int leaf_depth_min;
     int leaf_depth_max;
-    float leaf_depth_mean;
+    f32 leaf_depth_mean;
     int leaf_tri_min;  // always 1 (one triangle per leaf)
     int leaf_tri_max;
-    float leaf_tri_mean;
+    f32 leaf_tri_mean;
 };
 
 struct HWBvh {
-    uint8_t* data;      // CPU-side buffer (new[])
+    u8* data;      // CPU-side buffer (new[])
     size_t size;        // bytes
-    uint32_t root_ptr;  // hardware node pointer for the root
+    u32 root_ptr;  // hardware node pointer for the root
     int num_box;        // number of box nodes
     int num_tri;        // number of triangle nodes
     HWBvhStats stats;
@@ -189,18 +189,18 @@ build_hw_bvh(Arena* arena, const BVHNode* sw_nodes, int /*num_sw_nodes*/, const 
 
     // Allocate buffer: box nodes first (128-byte aligned sections),
     // then triangle nodes (64-byte aligned).
-    uint32_t tri_base_off = (uint32_t)(n_internal * 128);
+    u32 tri_base_off = (u32)(n_internal * 128);
     size_t total = (size_t)n_internal * 128 + (size_t)n_leaf * 64;
 
     // Allocate with 256-byte alignment for the resource descriptor
-    uint8_t* buf = ArenaPushAligned<uint8_t>(arena, (total + 255) & ~255ull, 256);
+    u8* buf = ArenaPushAligned<u8>(arena, (total + 255) & ~255ull, 256);
     memset(buf, 0, total);
 
     HWBoxNode* box_nodes = (HWBoxNode*)buf;
     HWTriNode* tri_nodes = (HWTriNode*)(buf + tri_base_off);
 
     int box_count = 0, tri_count = 0;
-    uint32_t root_ptr = build_hw_recursive(sw_nodes, 0, tris, box_nodes, box_count, tri_nodes, tri_count, tri_base_off);
+    u32 root_ptr = build_hw_recursive(sw_nodes, 0, tris, box_nodes, box_count, tri_nodes, tri_count, tri_base_off);
 
     assert(box_count == n_internal);
     assert(tri_count == n_leaf);
@@ -220,7 +220,7 @@ build_hw_bvh(Arena* arena, const BVHNode* sw_nodes, int /*num_sw_nodes*/, const 
     bvh.stats.leaf_tri_mean = 1.0f;
     int depth_sum = 0, leaf_count = 0;
     struct StackEntry {
-        uint32_t ptr;
+        u32 ptr;
         int depth;
     };
     StackEntry stk[256];
@@ -228,8 +228,8 @@ build_hw_bvh(Arena* arena, const BVHNode* sw_nodes, int /*num_sw_nodes*/, const 
     stk[sp++] = {root_ptr, 0};
     while (sp > 0) {
         auto [ptr, depth] = stk[--sp];
-        uint32_t type = ptr & 7u;
-        uint32_t byte_off = (ptr & ~7u) << 3;
+        u32 type = ptr & 7u;
+        u32 byte_off = (ptr & ~7u) << 3;
         if (type == HW_NODE_TRIANGLE) {
             leaf_count++;
             depth_sum += depth;
@@ -241,7 +241,7 @@ build_hw_bvh(Arena* arena, const BVHNode* sw_nodes, int /*num_sw_nodes*/, const 
                 if (box->child[i] != HW_NODE_INVALID) stk[sp++] = {box->child[i], depth + 1};
         }
     }
-    bvh.stats.leaf_depth_mean = leaf_count > 0 ? (float)depth_sum / leaf_count : 0;
+    bvh.stats.leaf_depth_mean = leaf_count > 0 ? (f32)depth_sum / leaf_count : 0;
     printf("HW BVH leaf depth: min=%d max=%d mean=%.1f (%d leaves)\n", bvh.stats.leaf_depth_min,
            bvh.stats.leaf_depth_max, bvh.stats.leaf_depth_mean, leaf_count);
 
@@ -251,26 +251,26 @@ build_hw_bvh(Arena* arena, const BVHNode* sw_nodes, int /*num_sw_nodes*/, const 
 // ─── BVH Resource Descriptor (Table 54) ────────────────────────────────────
 // Returns 4 DWORDs to be passed as sgpr_r[4] to IMAGE_BVH_INTERSECT_RAY.
 static void
-make_bvh_descriptor(uint64_t gpu_base_addr, uint64_t num_nodes_m1, uint32_t desc[4]) {
+make_bvh_descriptor(u64 gpu_base_addr, u64 num_nodes_m1, u32 desc[4]) {
     assert((gpu_base_addr & 0xff) == 0 && "BVH base address must be 256-byte aligned");
 
     // The "Base Address" field (bits 39:0) stores the 256-byte PAGE NUMBER,
     // i.e. gpu_base_addr >> 8.  This lets it address up to 48 bits:
     //   actual byte address = field_value << 8
     // (Hardware implicitly appends 8 zero bits for the 256-byte alignment.)
-    uint64_t page = gpu_base_addr >> 8;
+    u64 page = gpu_base_addr >> 8;
     assert((page >> 40) == 0 && "BVH address exceeds 48-bit addressable range");
 
     //  DW0 [31:0]  = page[31:0]
-    desc[0] = (uint32_t)(page & 0xffffffffull);
+    desc[0] = (u32)(page & 0xffffffffull);
 
     //  DW1 [7:0]   = page[39:32]
     //  DW1 [30:23] = box_growing_amount (ULPs) = 0
     //  DW1 [31]    = box_sorting_enable = 1  (sort children closest-first)
-    desc[1] = (uint32_t)((page >> 32) & 0xffull) | (1u << 31);  // box_sorting_enable
+    desc[1] = (u32)((page >> 32) & 0xffull) | (1u << 31);  // box_sorting_enable
 
     //  DW2 [31:0]  = num_nodes_m1[31:0]  (Size field bits 95:64)
-    desc[2] = (uint32_t)(num_nodes_m1 & 0xffffffffull);
+    desc[2] = (u32)(num_nodes_m1 & 0xffffffffull);
 
     //  DW3 [9:0]   = num_nodes_m1[41:32]
     //  DW3 [23]    = pointer_flags = 0
@@ -278,6 +278,6 @@ make_bvh_descriptor(uint64_t gpu_base_addr, uint64_t num_nodes_m1, uint32_t desc
     //  DW3 [26:25] = llc_stream = 0
     //  DW3 [27]    = big_page = 0
     //  DW3 [31:28] = type = 0x8  (required by spec)
-    desc[3] = (uint32_t)((num_nodes_m1 >> 32) & 0x3ffull) | (0x8u << 28);
+    desc[3] = (u32)((num_nodes_m1 >> 32) & 0x3ffull) | (0x8u << 28);
 }
 

@@ -16,8 +16,8 @@ parse_face_token(const char* tok, int& vi, int& ni) {
     }
 }
 
-static bool
-load_obj(Arena* arena, const char* path, Triangle*& tris, int& num_tris, uint32_t mat_id) {
+static b32
+load_obj(Arena* arena, const char* path, Triangle*& tris, int& num_tris, u32 mat_id) {
     FILE* f = fopen(path, "r");
     if (!f) {
         fprintf(stderr, "load_obj: cannot open '%s'\n", path);
@@ -31,10 +31,10 @@ load_obj(Arena* arena, const char* path, Triangle*& tris, int& num_tris, uint32_
     char line[512];
     while (fgets(line, sizeof(line), f)) {
         if (line[0] == 'v' && line[1] == 'n' && line[2] == ' ') {
-            float x, y, z;
+            f32 x, y, z;
             if (sscanf(line + 3, "%f %f %f", &x, &y, &z) == 3) normals.push_back(make_float3(x, y, z));
         } else if (line[0] == 'v' && line[1] == ' ') {
-            float x, y, z;
+            f32 x, y, z;
             if (sscanf(line + 2, "%f %f %f", &x, &y, &z) == 3) verts.push_back(make_float3(x, y, z));
         } else if (line[0] == 'f' && line[1] == ' ') {
             int vi[4], ni[4];
@@ -93,15 +93,15 @@ load_obj(Arena* arena, const char* path, Triangle*& tris, int& num_tris, uint32_
 
 // Rotate a vector around Y axis by angle (radians).
 static inline float3
-rotate_y(float3 v, float c, float s) {
+rotate_y(float3 v, f32 c, f32 s) {
     return make_float3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c);
 }
 
 // Apply Y-axis rotation + uniform scale + translation to all triangle vertices and normals.
 static void
-transform_obj(Triangle* tris, int num_tris, float scale, float3 translate, float rot_y_deg = 0.f) {
-    float rad = rot_y_deg * (float)M_PI / 180.f;
-    float c = cosf(rad), s = sinf(rad);
+transform_obj(Triangle* tris, int num_tris, f32 scale, float3 translate, f32 rot_y_deg = 0.f) {
+    f32 rad = rot_y_deg * (f32)M_PI / 180.f;
+    f32 c = cosf(rad), s = sinf(rad);
     for (int i = 0; i < num_tris; i++) {
         tris[i].v0 = rotate_y(tris[i].v0, c, s) * scale + translate;
         tris[i].v1 = rotate_y(tris[i].v1, c, s) * scale + translate;

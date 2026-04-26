@@ -20,7 +20,7 @@ build_scene_sponza(Arena* arena) {
     Triangle* sponza_tris = nullptr;
     int num_sponza = 0;
     load_obj(arena, "models/sponza.obj", sponza_tris, num_sponza, 0);
-    float scale = 5.5f / 3721.f;
+    f32 scale = 5.5f / 3721.f;
     transform_obj(sponza_tris, num_sponza, scale, make_float3(2.78f + 0.09f, 0.19f, -2.78f + 0.06f));
 
     // Sun-like area light: small, bright, angled through the open roof
@@ -60,7 +60,7 @@ build_scene_sponza(Arena* arena) {
     s.cam.pos = make_float3(2.78f, 0.6f, -2.78f);
     s.cam.yaw = 0;
     s.cam.pitch = 0;
-    s.cam.fov = DEFAULT_FOV_DEG * (float)M_PI / 180.0f;
+    s.cam.fov = DEFAULT_FOV_DEG * (f32)M_PI / 180.0f;
     s.cam.aperture = 0;
     s.cam.focus_dist = DEFAULT_FOCUS_DIST;
 

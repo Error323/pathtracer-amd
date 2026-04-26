@@ -4,22 +4,22 @@ AlignPow2(T v, T a) {
     return (v + (a - 1)) & ~(a - 1);
 }
 
-#define ARENA_HEADER_SIZE ((int64_t)64)
+#define ARENA_HEADER_SIZE ((s64)64)
 
 struct Arena {
     Arena* prev;
     Arena* current;
-    int64_t reserved;
-    int64_t init_committed;
-    int64_t committed;
-    int64_t pos;
+    s64 reserved;
+    s64 init_committed;
+    s64 committed;
+    s64 pos;
 };
 
 static Arena*
-ArenaAlloc(int64_t reserved, int64_t committed) {
+ArenaAlloc(s64 reserved, s64 committed) {
     assert(reserved >= committed);
     assert(committed >= ARENA_HEADER_SIZE);
-    int64_t pagesize = PlatformPageSize();
+    s64 pagesize = PlatformPageSize();
     reserved = AlignPow2(reserved, pagesize);
     committed = AlignPow2(committed, pagesize);
     void* memory = PlatformVirtualReserve(reserved);
@@ -31,9 +31,9 @@ ArenaAlloc(int64_t reserved, int64_t committed) {
     arena->reserved = reserved;
     arena->init_committed = committed;
     arena->committed = committed;
-    arena->pos = AlignPow2((int64_t)sizeof(Arena), ARENA_HEADER_SIZE);
+    arena->pos = AlignPow2((s64)sizeof(Arena), ARENA_HEADER_SIZE);
 #ifndef NDEBUG
-    uint8_t* ptr = (uint8_t*)arena->current + arena->pos;
+    u8* ptr = (u8*)arena->current + arena->pos;
     memset(ptr, 0, committed - arena->pos);
 #endif
     return arena;
@@ -41,9 +41,9 @@ ArenaAlloc(int64_t reserved, int64_t committed) {
 
 template <typename T>
 static T*
-ArenaPush(Arena* holder, uint64_t n = 1) {
+ArenaPush(Arena* holder, u64 n = 1) {
     Arena* arena = holder->current;
-    int64_t bytes = (int64_t)(n * sizeof(T));
+    s64 bytes = (s64)(n * sizeof(T));
     assert(bytes + ARENA_HEADER_SIZE <= arena->reserved);
 
     // Current arena is full — allocate a new one and chain it
@@ -56,33 +56,33 @@ ArenaPush(Arena* holder, uint64_t n = 1) {
 
     // Out of committed memory — commit more pages from OS
     if (arena->pos + bytes > arena->committed) {
-        int64_t pagesize = PlatformPageSize();
-        int64_t aligned_bytes = AlignPow2(arena->pos + bytes, pagesize) - arena->committed;
-        PlatformVirtualCommit((uint8_t*)arena->current + arena->committed, aligned_bytes);
+        s64 pagesize = PlatformPageSize();
+        s64 aligned_bytes = AlignPow2(arena->pos + bytes, pagesize) - arena->committed;
+        PlatformVirtualCommit((u8*)arena->current + arena->committed, aligned_bytes);
         arena->committed += aligned_bytes;
     }
 
-    uint8_t* ptr = (uint8_t*)arena->current + arena->pos;
+    u8* ptr = (u8*)arena->current + arena->pos;
     arena->pos += bytes;
     return (T*)ptr;
 }
 
 template <typename T>
 static T*
-ArenaPushAligned(Arena* holder, uint64_t n, int64_t alignment) {
+ArenaPushAligned(Arena* holder, u64 n, s64 alignment) {
     holder->current->pos = AlignPow2(holder->current->pos, alignment);
     return ArenaPush<T>(holder, n);
 }
 
 template <typename T>
 static void
-ArenaPop(Arena* holder, uint32_t n = 1) {
+ArenaPop(Arena* holder, u32 n = 1) {
     Arena* arena = holder->current;
-    int64_t bytes = (int64_t)(n * sizeof(T));
+    s64 bytes = (s64)(n * sizeof(T));
     assert(bytes + ARENA_HEADER_SIZE <= arena->pos);
     arena->pos -= bytes;
 #ifndef NDEBUG
-    uint8_t* ptr = (uint8_t*)arena + arena->pos;
+    u8* ptr = (u8*)arena + arena->pos;
     memset(ptr, 0, bytes);
 #endif
 }

@@ -16,10 +16,10 @@
 
 // ── Engine (dependency order: no file includes another) ──
 #define USE_HW_RT
+#include "constants.h"
 #include "platform_linux.h"
 #include "math.h"
 #include "arena.h"
-#include "constants.h"
 #include "scene.h"
 #include "bvh.h"
 #include "bvh_hw.h"
@@ -73,7 +73,7 @@ run_tests(Instance* d_instances, int num_instances, Material* d_mats) {
 
 int
 main(int argc, char** argv) {
-    bool test_mode = false;
+    b32 test_mode = false;
     for (int i = 1; i < argc; i++)
         if (strcmp(argv[i], "--test") == 0) test_mode = true;
 
@@ -151,11 +151,11 @@ main(int argc, char** argv) {
 
         // Build BVH resource descriptor
         printf("  Mesh %d: building descriptor (d_hw_bvh=%p)...\n", mi, (void*)m.d_hw_bvh);
-        uint64_t gpu_addr = (uint64_t)(uintptr_t)m.d_hw_bvh;
-        uint64_t size_m1 = (hw.size / 8) - 1;
+        u64 gpu_addr = (u64)(uintptr_t)m.d_hw_bvh;
+        u64 size_m1 = (hw.size / 8) - 1;
         printf("  Mesh %d: gpu_addr=0x%llx size_m1=%llu\n", mi, (unsigned long long)gpu_addr,
                (unsigned long long)size_m1);
-        uint32_t desc_raw[4];
+        u32 desc_raw[4];
         make_bvh_descriptor(gpu_addr, size_m1, desc_raw);
         printf("  Mesh %d: descriptor built\n", mi);
         memcpy(m.hw_desc_raw, desc_raw, sizeof(desc_raw));
@@ -212,7 +212,7 @@ main(int argc, char** argv) {
     int num_meshes = scene.num_meshes;
     struct {
         Triangle* d_tris;
-        uint8_t* d_hw_bvh;
+        u8* d_hw_bvh;
     } mesh_gpu[16];
     for (int mi = 0; mi < num_meshes && mi < 16; mi++) {
         mesh_gpu[mi].d_tris = scene.meshes[mi].d_tris;
@@ -222,11 +222,11 @@ main(int argc, char** argv) {
     ArenaFree(scratch);
 
     // --- Framebuffer + accumulation buffer ---
-    uint32_t* d_framebuffer = nullptr;
+    u32* d_framebuffer = nullptr;
     float4* d_accum = nullptr;
-    uint32_t* h_framebuffer = ArenaPush<uint32_t>(permanent, WIDTH * HEIGHT);
+    u32* h_framebuffer = ArenaPush<u32>(permanent, WIDTH * HEIGHT);
     printf("Memory: permanent committed %lld MiB\n", (long long)(permanent->current->committed / MiB(1)));
-    HIP_CHECK(hipMalloc(&d_framebuffer, WIDTH * HEIGHT * sizeof(uint32_t)));
+    HIP_CHECK(hipMalloc(&d_framebuffer, WIDTH * HEIGHT * sizeof(u32)));
     HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
     HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
 
@@ -239,7 +239,7 @@ main(int argc, char** argv) {
     oidn::DeviceRef oidn_device = oidn::newDevice(oidn::DeviceType::HIP);
     oidn_device.commit();
     printf("OIDN device type: %d (1=CPU, 4=HIP)\n", oidn_device.get<int>("type"));
-    const size_t oidn_buf_size = (size_t)WIDTH * HEIGHT * 3 * sizeof(float);
+    const size_t oidn_buf_size = (size_t)WIDTH * HEIGHT * 3 * sizeof(f32);
     oidn::BufferRef oidn_color = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::BufferRef oidn_albedo = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::BufferRef oidn_normal = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
@@ -258,16 +258,16 @@ main(int argc, char** argv) {
     oidn_filter.executeAsync();
     oidn_device.sync();
     printf("OIDN warmup done\n");
-    bool denoiser_active = false;
+    b32 denoiser_active = false;
 
     // --- Stats counters ---
-    uint32_t *d_box_hits = nullptr, *d_tri_hits = nullptr;
-    HIP_CHECK(hipMalloc(&d_box_hits, sizeof(uint32_t)));
-    HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(uint32_t)));
-    uint32_t h_box_hits = 0, h_tri_hits = 0;
-    float avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
-    constexpr float EMA_ALPHA = 0.2f;
-    bool show_debug = true;
+    u32 *d_box_hits = nullptr, *d_tri_hits = nullptr;
+    HIP_CHECK(hipMalloc(&d_box_hits, sizeof(u32)));
+    HIP_CHECK(hipMalloc(&d_tri_hits, sizeof(u32)));
+    u32 h_box_hits = 0, h_tri_hits = 0;
+    f32 avg_ms = 0.f, avg_box = 0.f, avg_tri = 0.f;
+    constexpr f32 EMA_ALPHA = 0.2f;
+    b32 show_debug = true;
     int debug_mode = 0;  // 0=off, 1=BVH heatmap, 2=normals
 
     // --- Camera ---
@@ -275,19 +275,19 @@ main(int argc, char** argv) {
     Camera prev_cam = cam;
 
     // --- Input state ---
-    bool keys[SDL_SCANCODE_COUNT] = {};
-    bool mouse_captured = false;
-    float move_speed = 3.0f;
-    float look_speed = 0.003f;
+    b32 keys[SDL_SCANCODE_COUNT] = {};
+    b32 mouse_captured = false;
+    f32 move_speed = 3.0f;
+    f32 look_speed = 0.003f;
     int frame = 0;
 
     // --- Main loop ---
-    bool running = true;
-    uint64_t last_ticks = SDL_GetTicksNS();
+    b32 running = true;
+    u64 last_ticks = SDL_GetTicksNS();
 
     while (running) {
-        uint64_t now = SDL_GetTicksNS();
-        float dt = (now - last_ticks) / 1e9f;
+        u64 now = SDL_GetTicksNS();
+        f32 dt = (now - last_ticks) / 1e9f;
         last_ticks = now;
 
         SDL_Event ev;
@@ -336,7 +336,7 @@ main(int argc, char** argv) {
                     break;
                 case SDL_EVENT_MOUSE_MOTION:
                     if (mouse_captured) {
-                        float ls = keys[SDL_SCANCODE_LCTRL] ? look_speed * 0.1f : look_speed;
+                        f32 ls = keys[SDL_SCANCODE_LCTRL] ? look_speed * 0.1f : look_speed;
                         cam.yaw += ev.motion.xrel * ls;
                         cam.pitch -= ev.motion.yrel * ls;
                         if (cam.pitch > 1.5f) cam.pitch = 1.5f;
@@ -356,15 +356,15 @@ main(int argc, char** argv) {
         if (keys[SDL_SCANCODE_D]) move = move + right;
         if (keys[SDL_SCANCODE_SPACE]) move = move + make_float3(0, 1, 0);
         if (keys[SDL_SCANCODE_LSHIFT]) move = move - make_float3(0, 1, 0);
-        float len2 = dot(move, move);
+        f32 len2 = dot(move, move);
         if (len2 > 0) {
-            float ms = keys[SDL_SCANCODE_LCTRL] ? move_speed * 0.1f : move_speed;
+            f32 ms = keys[SDL_SCANCODE_LCTRL] ? move_speed * 0.1f : move_speed;
             move = move * (ms * dt / sqrtf(len2));
             cam.pos = cam.pos + move;
         }
 
         // Reset accumulation if camera moved
-        bool cam_moved = (cam.pos.x != prev_cam.pos.x || cam.pos.y != prev_cam.pos.y || cam.pos.z != prev_cam.pos.z ||
+        b32 cam_moved = (cam.pos.x != prev_cam.pos.x || cam.pos.y != prev_cam.pos.y || cam.pos.z != prev_cam.pos.z ||
                           cam.yaw != prev_cam.yaw || cam.pitch != prev_cam.pitch || cam.aperture != prev_cam.aperture ||
                           cam.focus_dist != prev_cam.focus_dist);
         if (cam_moved) {
@@ -374,8 +374,8 @@ main(int argc, char** argv) {
         }
 
         // Render
-        HIP_CHECK(hipMemset(d_box_hits, 0, sizeof(uint32_t)));
-        HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(uint32_t)));
+        HIP_CHECK(hipMemset(d_box_hits, 0, sizeof(u32)));
+        HIP_CHECK(hipMemset(d_tri_hits, 0, sizeof(u32)));
         dim3 block(16, 16);
         dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
         switch (debug_mode) {
@@ -405,13 +405,13 @@ main(int argc, char** argv) {
         }
         HIP_CHECK(hipDeviceSynchronize());
         if (show_debug) {
-            HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
-            HIP_CHECK(hipMemcpy(&h_tri_hits, d_tri_hits, sizeof(uint32_t), hipMemcpyDeviceToHost));
+            HIP_CHECK(hipMemcpy(&h_box_hits, d_box_hits, sizeof(u32), hipMemcpyDeviceToHost));
+            HIP_CHECK(hipMemcpy(&h_tri_hits, d_tri_hits, sizeof(u32), hipMemcpyDeviceToHost));
         }
-        float ms = dt * 1000.0f;
+        f32 ms = dt * 1000.0f;
         avg_ms = avg_ms * (1.f - EMA_ALPHA) + ms * EMA_ALPHA;
-        avg_box = avg_box * (1.f - EMA_ALPHA) + (float)h_box_hits * EMA_ALPHA;
-        avg_tri = avg_tri * (1.f - EMA_ALPHA) + (float)h_tri_hits * EMA_ALPHA;
+        avg_box = avg_box * (1.f - EMA_ALPHA) + (f32)h_box_hits * EMA_ALPHA;
+        avg_tri = avg_tri * (1.f - EMA_ALPHA) + (f32)h_tri_hits * EMA_ALPHA;
         frame++;
 
         if (denoiser_active) {
@@ -427,7 +427,7 @@ main(int argc, char** argv) {
         }
 
         // Copy to host and display
-        HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer, WIDTH * HEIGHT * sizeof(uint32_t), hipMemcpyDeviceToHost));
+        HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer, WIDTH * HEIGHT * sizeof(u32), hipMemcpyDeviceToHost));
 
         // Save PPM on 'P' keypress (or first frame if -dump flag ever added)
         if (keys[SDL_SCANCODE_P]) {
@@ -435,8 +435,8 @@ main(int argc, char** argv) {
             if (f) {
                 fprintf(f, "P6\n%d %d\n255\n", WIDTH, HEIGHT);
                 for (int i = 0; i < WIDTH * HEIGHT; i++) {
-                    uint32_t px = h_framebuffer[i];
-                    uint8_t rgb[3] = {(uint8_t)(px & 0xFF), (uint8_t)((px >> 8) & 0xFF), (uint8_t)((px >> 16) & 0xFF)};
+                    u32 px = h_framebuffer[i];
+                    u8 rgb[3] = {(u8)(px & 0xFF), (u8)((px >> 8) & 0xFF), (u8)((px >> 16) & 0xFF)};
                     fwrite(rgb, 1, 3, f);
                 }
                 fclose(f);
@@ -444,7 +444,7 @@ main(int argc, char** argv) {
             }
         }
 
-        SDL_UpdateTexture(texture, NULL, h_framebuffer, WIDTH * sizeof(uint32_t));
+        SDL_UpdateTexture(texture, NULL, h_framebuffer, WIDTH * sizeof(u32));
         SDL_RenderTexture(renderer, texture, NULL, NULL);
 
         if (show_debug) {

@@ -16,29 +16,29 @@ gamma_correct(float3 c) {
                        powf(fminf(fmaxf(c.z, 0.f), 1.f), 1.f / 2.2f));
 }
 
-__host__ __device__ inline uint32_t
+__host__ __device__ inline u32
 float3_to_abgr8(float3 c) {
     c = gamma_correct(aces_tonemap(c));
-    return (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
+    return (0xFFu << 24) | ((u8)(c.z * 255.f) << 16) | ((u8)(c.y * 255.f) << 8) | (u8)(c.x * 255.f);
 }
 
 // RNG: PCG hash
 
-__device__ inline uint32_t
-pcg_hash(uint32_t input) {
-    uint32_t state = input * 747796405u + 2891336453u;
-    uint32_t word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+__device__ inline u32
+pcg_hash(u32 input) {
+    u32 state = input * 747796405u + 2891336453u;
+    u32 word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return (word >> 22u) ^ word;
 }
 
 struct RNG {
-    uint32_t state;
+    u32 state;
     __device__ void init(int x, int y, int width, int frame) {
-        state = pcg_hash((uint32_t)(y * width + x) ^ pcg_hash((uint32_t)frame));
+        state = pcg_hash((u32)(y * width + x) ^ pcg_hash((u32)frame));
     }
-    __device__ float next() {
+    __device__ f32 next() {
         state = pcg_hash(state);
-        return (float)state / 4294967296.0f;
+        return (f32)state / 4294967296.0f;
     }
 };
 
@@ -46,14 +46,14 @@ struct RNG {
 
 __device__ inline float3
 sample_hemisphere_cosine(float3 n, RNG& rng) {
-    float u1 = rng.next();
-    float u2 = rng.next();
-    float r = sqrtf(u1);
-    float theta = 2.0f * M_PI * u2;
+    f32 u1 = rng.next();
+    f32 u2 = rng.next();
+    f32 r = sqrtf(u1);
+    f32 theta = 2.0f * M_PI * u2;
 
-    float x = r * cosf(theta);
-    float y = r * sinf(theta);
-    float z = sqrtf(1.0f - u1);
+    f32 x = r * cosf(theta);
+    f32 y = r * sinf(theta);
+    f32 z = sqrtf(1.0f - u1);
 
     float3 t;
     if (fabsf(n.x) > 0.9f)
@@ -67,11 +67,11 @@ sample_hemisphere_cosine(float3 n, RNG& rng) {
 }
 
 // Trace a ray against all instances, return closest hit in world space
-__device__ inline bool
+__device__ inline b32
 trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* /*mats*/, HitInfo& hit,
             int& local_box, int& local_tri) {
     hit.t = FLT_MAX;
-    bool found = false;
+    b32 found = false;
 
     for (int inst = 0; inst < num_instances; inst++) {
         const Instance& i = instances[inst];
@@ -79,7 +79,7 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
         // Transform ray to model-local space
         float3 local_origin = mul_point(i.world_to_model, ray.origin);
         float3 local_dir_raw = mul_dir(i.world_to_model, ray.dir);
-        float dir_scale = length(local_dir_raw);
+        f32 dir_scale = length(local_dir_raw);
         if (dir_scale < RAY_DEGEN_EPS) continue;
         Ray local_ray = make_ray(local_origin, local_dir_raw * (1.f / dir_scale));
 
@@ -91,7 +91,7 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
         (void)local_hit;
         if (false) {
 #endif
-            float world_t = local_hit.t / dir_scale;
+            f32 world_t = local_hit.t / dir_scale;
             if (world_t > RAY_EPSILON && world_t < hit.t) {
                 hit.t = world_t;
                 hit.normal = normalize(mul_normal(i.world_to_model, local_hit.normal));
@@ -106,9 +106,9 @@ trace_scene(const Ray& ray, const Instance* instances, int num_instances, const 
 }
 
 // MIS power heuristic (beta=2): w = pa^2 / (pa^2 + pb^2)
-__device__ inline float
-power_heuristic(float pdf_a, float pdf_b) {
-    float a2 = pdf_a * pdf_a;
+__device__ inline f32
+power_heuristic(f32 pdf_a, f32 pdf_b) {
+    f32 a2 = pdf_a * pdf_a;
     return a2 / (a2 + pdf_b * pdf_b);
 }
 
@@ -126,51 +126,51 @@ mis_sample_light(float3 hit_pos, float3 n, float3 albedo, const AreaLight* light
 
     float3 lp = light.pos + light.edge1 * rng.next() + light.edge2 * rng.next();
     float3 to_light = lp - hit_pos;
-    float dist2 = dot(to_light, to_light);
-    float dist = sqrtf(dist2);
+    f32 dist2 = dot(to_light, to_light);
+    f32 dist = sqrtf(dist2);
     float3 light_dir = to_light * (1.f / dist);
 
-    float cos_hit = dot(n, light_dir);
-    float cos_light = dot(light.normal, light_dir * -1.f);
+    f32 cos_hit = dot(n, light_dir);
+    f32 cos_light = dot(light.normal, light_dir * -1.f);
 
     if (cos_hit <= 0.f || cos_light <= 0.f) return make_float3(0, 0, 0);
 
     Ray shadow = make_ray(hit_pos + n * RAY_EPSILON, light_dir);
     HitInfo shadow_hit;
-    bool blocked = trace_scene(shadow, instances, num_instances, mats, shadow_hit, local_box, local_tri);
+    b32 blocked = trace_scene(shadow, instances, num_instances, mats, shadow_hit, local_box, local_tri);
     if (blocked && shadow_hit.t < dist - SHADOW_BIAS) return make_float3(0, 0, 0);
 
-    float pdf_light = cos_light / (dist2 * light.area) / (float)num_lights;
-    float pdf_bsdf = cos_hit / (float)M_PI;
-    float w = power_heuristic(pdf_light, pdf_bsdf);
-    float3 brdf = albedo * (1.f / (float)M_PI);
+    f32 pdf_light = cos_light / (dist2 * light.area) / (f32)num_lights;
+    f32 pdf_bsdf = cos_hit / (f32)M_PI;
+    f32 w = power_heuristic(pdf_light, pdf_bsdf);
+    float3 brdf = albedo * (1.f / (f32)M_PI);
     return vmul(brdf, light.emission) * (cos_hit * w / pdf_light);
 }
 
 // Compute MIS BSDF weight when a diffuse BSDF sample hits a light.
 // Called from the main loop when the next trace finds a MAT_LIGHT.
 __device__ inline float3
-mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal, float hit_t, float3 light_emission,
-                   float light_area, int num_lights, float3 surface_normal) {
-    float cos_bsdf = dot(surface_normal, ray_dir);
+mis_bsdf_hit_light(float3 prev_albedo, float3 ray_dir, float3 light_normal, f32 hit_t, float3 light_emission,
+                   f32 light_area, int num_lights, float3 surface_normal) {
+    f32 cos_bsdf = dot(surface_normal, ray_dir);
     if (cos_bsdf <= 0.f) return make_float3(0, 0, 0);
 
-    float pdf_bsdf = cos_bsdf / (float)M_PI;
-    float cos_l = fabsf(dot(light_normal, ray_dir * -1.f));
-    float d2 = hit_t * hit_t;
-    float pdf_light = cos_l / (d2 * light_area) / (float)num_lights;
-    float w = power_heuristic(pdf_bsdf, pdf_light);
-    float3 brdf = prev_albedo * (1.f / (float)M_PI);
+    f32 pdf_bsdf = cos_bsdf / (f32)M_PI;
+    f32 cos_l = fabsf(dot(light_normal, ray_dir * -1.f));
+    f32 d2 = hit_t * hit_t;
+    f32 pdf_light = cos_l / (d2 * light_area) / (f32)num_lights;
+    f32 w = power_heuristic(pdf_bsdf, pdf_light);
+    float3 brdf = prev_albedo * (1.f / (f32)M_PI);
     return vmul(brdf, light_emission) * (cos_bsdf * w / pdf_bsdf);
 }
 
 // Path tracing kernel — MIS direct lighting + unbiased indirect
 
 __global__ void
-pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, int frame, Camera cam,
+pathtrace_kernel(float4* accum, u32* framebuffer, int width, int height, int frame, Camera cam,
                  const Material* mats, const Instance* instances, int num_instances, const AreaLight* lights,
-                 int num_lights, float3* albedo_buf, float3* normal_buf, uint32_t* box_hit_count,
-                 uint32_t* tri_hit_count, int max_bounces) {
+                 int num_lights, float3* albedo_buf, float3* normal_buf, u32* box_hit_count,
+                 u32* tri_hit_count, int max_bounces) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -179,19 +179,19 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     rng.init(x, y, width, frame);
 
     // Ray generation (jittered for AA)
-    float aspect = (float)width / height;
-    float half_h = tanf(cam.fov * 0.5f);
+    f32 aspect = (f32)width / height;
+    f32 half_h = tanf(cam.fov * 0.5f);
     float3 fwd, right, up;
     cam.get_axes(fwd, right, up);
 
-    float u = (2.0f * (x + rng.next()) / width - 1.0f);
-    float v = (1.0f - 2.0f * (y + rng.next()) / height);
+    f32 u = (2.0f * (x + rng.next()) / width - 1.0f);
+    f32 v = (1.0f - 2.0f * (y + rng.next()) / height);
     float3 dir = normalize(fwd + right * (u * aspect * half_h) + up * (v * half_h));
 
     Ray ray;
     if (cam.aperture > 0.f) {
-        float r = sqrtf(rng.next()) * cam.aperture;
-        float theta = 2.0f * M_PI * rng.next();
+        f32 r = sqrtf(rng.next()) * cam.aperture;
+        f32 theta = 2.0f * M_PI * rng.next();
         float3 lens_offset = right * (r * cosf(theta)) + up * (r * sinf(theta));
         float3 focus_point = cam.pos + dir * (cam.focus_dist / dot(dir, fwd));
         ray = make_ray(cam.pos + lens_offset, normalize(focus_point - cam.pos - lens_offset));
@@ -206,7 +206,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     float3 first_normal = make_float3(0.f, 0.f, 0.f);
     int local_box = 0, local_tri = 0;
     int idx = y * width + x;
-    bool prev_was_delta = true;  // camera ray counts as delta (no MIS to handle it)
+    b32 prev_was_delta = true;  // camera ray counts as delta (no MIS to handle it)
     float3 prev_albedo = make_float3(0, 0, 0);
     float3 prev_normal = make_float3(0, 0, 0);
 
@@ -214,7 +214,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         HitInfo hit;
         if (!trace_scene(ray, instances, num_instances, mats, hit, local_box, local_tri)) {
             // Sky
-            float sky_t = fmaxf(ray.dir.y, 0.f);
+            f32 sky_t = fmaxf(ray.dir.y, 0.f);
             float3 sky = make_float3(0.25f, 0.27f, 0.3f) * (1.f - sky_t) + make_float3(0.1f, 0.2f, 0.4f) * sky_t;
             if (ray.dir.y < 0.f) sky = make_float3(0.08f, 0.11f, 0.17f);
             color += vmul(throughput, sky);
@@ -223,7 +223,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
 
         const Material& mat = mats[hit.mat_id];
         float3 n = hit.normal;
-        bool back_face = dot(n, ray.dir) > 0;
+        b32 back_face = dot(n, ray.dir) > 0;
 
         if (back_face && mat.type == MAT_DIFFUSE) {
             ray = make_ray(ray.origin + ray.dir * (hit.t + RAY_EPSILON), ray.dir);
@@ -246,7 +246,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
                 color += vmul(throughput, mat.emission);
             } else if (num_lights > 0) {
                 // Find the area of the light that was hit (search lights array)
-                float light_area = lights[0].area;  // TODO: match by emission for multi-light
+                f32 light_area = lights[0].area;  // TODO: match by emission for multi-light
                 for (int li = 0; li < num_lights; li++) {
                     float3 d = lights[li].emission - mat.emission;
                     if (dot(d, d) < 0.01f) {
@@ -273,13 +273,13 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             ray = make_ray(hit_pos + n * RAY_EPSILON, reflect(ray.dir, n));
             prev_was_delta = true;
         } else if (mat.type == MAT_GLASS) {
-            float ior = GLASS_IOR;
-            float roughness = GLASS_ROUGHNESS;
-            bool entering = dot(ray.dir, hit.normal) < 0;
-            float eta = entering ? (1.0f / ior) : ior;
+            f32 ior = GLASS_IOR;
+            f32 roughness = GLASS_ROUGHNESS;
+            b32 entering = dot(ray.dir, hit.normal) < 0;
+            f32 eta = entering ? (1.0f / ior) : ior;
             float3 refracted;
-            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
-            float fresnel = schlick(cos_theta, ior);
+            f32 cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
+            f32 fresnel = schlick(cos_theta, ior);
 
             if (!refract(ray.dir, n, eta, refracted) || rng.next() < fresnel) {
                 float3 d = reflect(ray.dir, n);
@@ -294,8 +294,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
             prev_was_delta = true;
         } else if (mat.type == MAT_PLASTIC) {
             // Dielectric Fresnel coat (white specular) over colored diffuse
-            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
-            float fresnel = schlick(cos_theta, PLASTIC_IOR);
+            f32 cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
+            f32 fresnel = schlick(cos_theta, PLASTIC_IOR);
             if (rng.next() < fresnel) {
                 // Specular reflection (white, slightly rough)
                 float3 d = reflect(ray.dir, n);
@@ -316,11 +316,11 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         } else if (mat.type == MAT_METAL) {
             // Metallic reflection: colored by albedo (unlike dielectric white reflection)
             // Schlick Fresnel with high base reflectivity from albedo color
-            float roughness = METAL_ROUGHNESS;
-            float cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
+            f32 roughness = METAL_ROUGHNESS;
+            f32 cos_theta = fminf(fabsf(dot(ray.dir, n)), 1.0f);
             float3 f0 = mat.albedo;  // metals: F0 = albedo color
             // Schlick per-channel: F = F0 + (1-F0)*(1-cos)^5
-            float one_minus_cos5 = powf(1.0f - cos_theta, 5.0f);
+            f32 one_minus_cos5 = powf(1.0f - cos_theta, 5.0f);
             float3 fresnel = f0 + (make_float3(1, 1, 1) - f0) * one_minus_cos5;
             throughput = vmul(throughput, fresnel);
             float3 d = reflect(ray.dir, n);
@@ -330,7 +330,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
         }
 
         if (bounce >= 3) {
-            float p = fmaxf(throughput.x, fmaxf(throughput.y, throughput.z));
+            f32 p = fmaxf(throughput.x, fmaxf(throughput.y, throughput.z));
             if (rng.next() > p) break;
             throughput = throughput * (1.0f / p);
         }
@@ -342,8 +342,8 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
     color.z = fminf(color.z, FIREFLY_CLAMP);
 
     // Stats
-    atomicAdd(box_hit_count, (uint32_t)local_box);
-    atomicAdd(tri_hit_count, (uint32_t)local_tri);
+    atomicAdd(box_hit_count, (u32)local_box);
+    atomicAdd(tri_hit_count, (u32)local_tri);
 
     // Denoiser aux buffers
     albedo_buf[idx] = first_albedo;
@@ -351,7 +351,7 @@ pathtrace_kernel(float4* accum, uint32_t* framebuffer, int width, int height, in
 
     // Accumulate (running average)
     float4 prev = accum[idx];
-    float n_samples = prev.w + 1.0f;
+    f32 n_samples = prev.w + 1.0f;
     float4 acc;
     acc.x = prev.x + (color.x - prev.x) / n_samples;
     acc.y = prev.y + (color.y - prev.y) / n_samples;
@@ -372,7 +372,7 @@ pack_color_kernel(const float4* accum, float3* color, int n) {
 
 // Tone-map denoised float3 HDR → ABGR8888 framebuffer
 __global__ void
-tonemap_kernel(const float3* input, uint32_t* framebuffer, int n) {
+tonemap_kernel(const float3* input, u32* framebuffer, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     framebuffer[i] = float3_to_abgr8(input[i]);

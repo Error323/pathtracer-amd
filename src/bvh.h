@@ -19,7 +19,7 @@ union_aabb(const AABB& a, const AABB& b) {
     return {fminf3(a.mn, b.mn), fmaxf3(a.mx, b.mx)};
 }
 
-static inline float
+static inline f32
 aabb_surface_area(const AABB& b) {
     float3 d = b.mx - b.mn;
     return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
@@ -72,13 +72,13 @@ build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start
     }
 
     // Try SAH binned split on each axis, pick the best
-    float best_cost = 1e30f;
+    f32 best_cost = 1e30f;
     int best_axis = -1;
     int best_split_bin = -1;
 
     float3 cb_extent = centroid_bounds.mx - centroid_bounds.mn;
-    float cb_ext[3] = {cb_extent.x, cb_extent.y, cb_extent.z};
-    float cb_min[3] = {centroid_bounds.mn.x, centroid_bounds.mn.y, centroid_bounds.mn.z};
+    f32 cb_ext[3] = {cb_extent.x, cb_extent.y, cb_extent.z};
+    f32 cb_min[3] = {centroid_bounds.mn.x, centroid_bounds.mn.y, centroid_bounds.mn.z};
 
     for (int axis = 0; axis < 3; axis++) {
         if (cb_ext[axis] < RAY_DEGEN_EPS) continue;  // degenerate axis
@@ -92,10 +92,10 @@ build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start
         }
 
         // Assign triangles to bins by centroid
-        float scale = (float)NUM_BINS / cb_ext[axis];
+        f32 scale = (f32)NUM_BINS / cb_ext[axis];
         for (int i = start; i < end; i++) {
             float3 c = tri_centroid(tris[tri_indices[i]]);
-            float cv = (axis == 0 ? c.x : (axis == 1 ? c.y : c.z));
+            f32 cv = (axis == 0 ? c.x : (axis == 1 ? c.y : c.z));
             int b = (int)((cv - cb_min[axis]) * scale);
             if (b < 0) b = 0;
             if (b >= NUM_BINS) b = NUM_BINS - 1;
@@ -104,7 +104,7 @@ build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start
         }
 
         // Sweep from left: prefix surface area and count
-        float left_area[NUM_BINS - 1];
+        f32 left_area[NUM_BINS - 1];
         int left_count[NUM_BINS - 1];
         {
             AABB running = bins[0].bounds;
@@ -124,9 +124,9 @@ build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start
             AABB running = bins[NUM_BINS - 1].bounds;
             int rc = bins[NUM_BINS - 1].count;
             for (int s = NUM_BINS - 2; s >= 0; s--) {
-                float right_area = aabb_surface_area(running);
+                f32 right_area = aabb_surface_area(running);
                 int right_count = rc;
-                float cost = left_area[s] * left_count[s] + right_area * right_count;
+                f32 cost = left_area[s] * left_count[s] + right_area * right_count;
                 if (cost < best_cost) {
                     best_cost = cost;
                     best_axis = axis;
@@ -143,12 +143,12 @@ build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start
     // Partition using the best split
     int mid = start;
     if (best_axis >= 0) {
-        float scale = (float)NUM_BINS / cb_ext[best_axis];
+        f32 scale = (f32)NUM_BINS / cb_ext[best_axis];
         // Partition: bins [0..best_split_bin] go left, rest go right
         int i = start, j = end - 1;
         while (i <= j) {
             float3 c = tri_centroid(tris[tri_indices[i]]);
-            float cv = (best_axis == 0 ? c.x : (best_axis == 1 ? c.y : c.z));
+            f32 cv = (best_axis == 0 ? c.x : (best_axis == 1 ? c.y : c.z));
             int b = (int)((cv - cb_min[best_axis]) * scale);
             if (b < 0) b = 0;
             if (b >= NUM_BINS) b = NUM_BINS - 1;
