@@ -8,9 +8,8 @@
 #include <cfloat>
 
 // Forward declaration — defined in pathtrace.hip
-__device__ inline bool
-trace_scene(const Ray& ray, const Instance* instances, int num_instances,
-            const Material* mats, HitInfo& hit, int& local_box, int& local_tri);
+__device__ inline bool trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* mats,
+                                   HitInfo& hit, int& local_box, int& local_tri);
 
 // Helper: generate primary ray for pixel (x, y), no jitter
 __device__ inline Ray
@@ -28,10 +27,8 @@ debug_primary_ray(int x, int y, int width, int height, Camera cam) {
 // Helper: write RGB float3 [0,1] to ABGR8888 framebuffer
 __device__ inline void
 write_pixel(uint32_t* framebuffer, int idx, float3 c) {
-    framebuffer[idx] = (0xFFu << 24)
-        | ((uint8_t)(c.z * 255.f) << 16)
-        | ((uint8_t)(c.y * 255.f) << 8)
-        | (uint8_t)(c.x * 255.f);
+    framebuffer[idx] =
+        (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
 }
 
 // Helper: heatmap color (0 = black → blue → green → yellow → red = 1)
@@ -55,8 +52,8 @@ heatmap(float t) {
 
 // Debug mode 1: BVH traversal heatmap (box nodes visited per ray)
 __global__ void
-debug_bvh_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                 const Instance* instances, int num_instances) {
+debug_bvh_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                 int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -72,8 +69,8 @@ debug_bvh_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
 
 // Debug mode 2: instance overdraw (how many instances the ray intersects)
 __global__ void
-debug_overdraw_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                      const Instance* instances, int num_instances) {
+debug_overdraw_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                      int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -84,7 +81,7 @@ debug_overdraw_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
     int hit_count = 0;
     for (int inst = 0; inst < num_instances; inst++) {
         const Instance& i = instances[inst];
-        float3 local_origin  = mul_point(i.world_to_model, ray.origin);
+        float3 local_origin = mul_point(i.world_to_model, ray.origin);
         float3 local_dir_raw = mul_dir(i.world_to_model, ray.dir);
         float dir_scale = length(local_dir_raw);
         if (dir_scale < 1e-8f) continue;
@@ -93,21 +90,18 @@ debug_overdraw_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
         int dummy_box = 0, dummy_tri = 0;
         HitInfo local_hit;
 #ifdef USE_HW_RT
-        if (hw_bvh_traverse(local_ray, i.bvh_desc, i.bvh_root, i.d_tris,
-                            local_hit, dummy_box, dummy_tri))
-            hit_count++;
+        if (hw_bvh_traverse(local_ray, i.bvh_desc, i.bvh_root, i.d_tris, local_hit, dummy_box, dummy_tri)) hit_count++;
 #endif
     }
 
     // 1 hit = ideal (blue), num_instances hits = worst (red)
-    write_pixel(framebuffer, y * width + x,
-                heatmap((float)(hit_count - 1) / fmaxf((float)(num_instances - 1), 1.f)));
+    write_pixel(framebuffer, y * width + x, heatmap((float)(hit_count - 1) / fmaxf((float)(num_instances - 1), 1.f)));
 }
 
 // Debug mode 3: world-space normals mapped to RGB
 __global__ void
-debug_normal_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                    const Instance* instances, int num_instances) {
+debug_normal_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                    int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -128,8 +122,8 @@ debug_normal_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
 
 // Debug mode 4: depth (near = white, far = black)
 __global__ void
-debug_depth_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                   const Instance* instances, int num_instances) {
+debug_depth_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                   int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -149,8 +143,8 @@ debug_depth_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
 
 // Debug mode 5: wireframe (triangle edges highlighted)
 __global__ void
-debug_wireframe_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                       const Instance* instances, int num_instances) {
+debug_wireframe_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                       int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;
@@ -181,8 +175,8 @@ debug_wireframe_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
 
 // Debug mode 6: procedural checker based on world-space position
 __global__ void
-debug_checker_kernel(uint32_t* framebuffer, int width, int height, Camera cam,
-                     const Instance* instances, int num_instances) {
+debug_checker_kernel(uint32_t* framebuffer, int width, int height, Camera cam, const Instance* instances,
+                     int num_instances) {
     int x = blockIdx.x * blockDim.x + threadIdx.x;
     int y = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= width || y >= height) return;

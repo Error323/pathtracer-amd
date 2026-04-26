@@ -1,9 +1,10 @@
 #pragma once
-#include "../math.h"
-#include "../scene.h"
+#include <cfloat>
+
 #include "../bvh.h"
 #include "../constants.h"
-#include <cfloat>
+#include "../math.h"
+#include "../scene.h"
 
 struct Ray {
     float3 origin;
@@ -11,7 +12,8 @@ struct Ray {
     float3 inv_dir;
 };
 
-__device__ inline Ray make_ray(float3 o, float3 d) {
+__device__ inline Ray
+make_ray(float3 o, float3 d) {
     Ray r;
     r.origin = o;
     r.dir = d;
@@ -20,24 +22,25 @@ __device__ inline Ray make_ray(float3 o, float3 d) {
 }
 
 struct HitInfo {
-    float    t;
-    float3   normal;
+    float t;
+    float3 normal;
     uint32_t mat_id;
-    float    bary_u, bary_v;  // barycentric coordinates for wireframe debug
+    float bary_u, bary_v;  // barycentric coordinates for wireframe debug
 };
 
-__device__ inline bool ray_aabb(const Ray &ray, const AABB &box, float t_max) {
+__device__ inline bool
+ray_aabb(const Ray& ray, const AABB& box, float t_max) {
     float3 t0 = vmul(box.mn - ray.origin, ray.inv_dir);
     float3 t1 = vmul(box.mx - ray.origin, ray.inv_dir);
     float3 tmin = fminf3(t0, t1);
     float3 tmax = fmaxf3(t0, t1);
     float enter = fmaxf(fmaxf(tmin.x, tmin.y), tmin.z);
-    float exit  = fminf(fminf(tmax.x, tmax.y), tmax.z);
+    float exit = fminf(fminf(tmax.x, tmax.y), tmax.z);
     return enter <= exit && exit >= 0.0f && enter < t_max;
 }
 
-__device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
-                                     float t_max, HitInfo &hit) {
+__device__ inline bool
+ray_triangle(const Ray& ray, const Triangle& tri, float t_max, HitInfo& hit) {
     float3 e1 = tri.v1 - tri.v0;
     float3 e2 = tri.v2 - tri.v0;
     float3 h = cross(ray.dir, e2);
@@ -65,9 +68,9 @@ __device__ inline bool ray_triangle(const Ray &ray, const Triangle &tri,
     return true;
 }
 
-__device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int /*num_nodes*/,
-                                     const Triangle *tris, HitInfo &hit,
-                                     int &box_hits, int &tri_hits) {
+__device__ inline bool
+bvh_traverse(const Ray& ray, const BVHNode* nodes, int /*num_nodes*/, const Triangle* tris, HitInfo& hit, int& box_hits,
+             int& tri_hits) {
     hit.t = FLT_MAX;
     bool found = false;
 
@@ -77,7 +80,7 @@ __device__ inline bool bvh_traverse(const Ray &ray, const BVHNode *nodes, int /*
 
     while (sp > 0) {
         int idx = stack[--sp];
-        const BVHNode &node = nodes[idx];
+        const BVHNode& node = nodes[idx];
 
         if (!ray_aabb(ray, node.aabb, hit.t)) continue;
         box_hits++;

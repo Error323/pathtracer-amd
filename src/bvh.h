@@ -1,33 +1,37 @@
 #pragma once
+#include "constants.h"
 #include "math.h"
 #include "scene.h"
-#include "constants.h"
 
 struct AABB {
     float3 mn, mx;
 };
 
 struct BVHNode {
-    AABB   aabb;
-    int    left;
-    int    right;
-    int    tri_idx;   // >= 0 if leaf, -1 if internal
+    AABB aabb;
+    int left;
+    int right;
+    int tri_idx;  // >= 0 if leaf, -1 if internal
 };
 
-static inline AABB tri_aabb(const Triangle &t) {
+static inline AABB
+tri_aabb(const Triangle& t) {
     return {fminf3(fminf3(t.v0, t.v1), t.v2), fmaxf3(fmaxf3(t.v0, t.v1), t.v2)};
 }
 
-static inline AABB union_aabb(const AABB &a, const AABB &b) {
+static inline AABB
+union_aabb(const AABB& a, const AABB& b) {
     return {fminf3(a.mn, b.mn), fmaxf3(a.mx, b.mx)};
 }
 
-static inline float aabb_surface_area(const AABB &b) {
+static inline float
+aabb_surface_area(const AABB& b) {
     float3 d = b.mx - b.mn;
     return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
 }
 
-static inline float3 tri_centroid(const Triangle &t) {
+static inline float3
+tri_centroid(const Triangle& t) {
     return (t.v0 + t.v1 + t.v2) * (1.0f / 3.0f);
 }
 
@@ -38,19 +42,17 @@ static inline float3 tri_centroid(const Triangle &t) {
 static constexpr int NUM_BINS = 16;
 
 struct Bin {
-    AABB  bounds;
-    int   count;
+    AABB bounds;
+    int count;
 };
 
-static int build_bvh_recursive(BVHNode *nodes, int &node_count,
-                                int *tri_indices, int start, int end,
-                                const Triangle *tris) {
+static int
+build_bvh_recursive(BVHNode* nodes, int& node_count, int* tri_indices, int start, int end, const Triangle* tris) {
     int idx = node_count++;
-    BVHNode &node = nodes[idx];
+    BVHNode& node = nodes[idx];
 
     AABB bounds = tri_aabb(tris[tri_indices[start]]);
-    for (int i = start + 1; i < end; i++)
-        bounds = union_aabb(bounds, tri_aabb(tris[tri_indices[i]]));
+    for (int i = start + 1; i < end; i++) bounds = union_aabb(bounds, tri_aabb(tris[tri_indices[i]]));
     node.aabb = bounds;
 
     int count = end - start;
@@ -76,8 +78,8 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
 
     // Try SAH binned split on each axis, pick the best
     float best_cost = 1e30f;
-    int   best_axis = -1;
-    int   best_split_bin = -1;
+    int best_axis = -1;
+    int best_split_bin = -1;
 
     float3 cb_extent = centroid_bounds.mx - centroid_bounds.mn;
     float cb_ext[3] = {cb_extent.x, cb_extent.y, cb_extent.z};
@@ -89,7 +91,7 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
         // Initialize bins
         Bin bins[NUM_BINS];
         for (int b = 0; b < NUM_BINS; b++) {
-            bins[b].bounds.mn = make_float3( 1e30f,  1e30f,  1e30f);
+            bins[b].bounds.mn = make_float3(1e30f, 1e30f, 1e30f);
             bins[b].bounds.mx = make_float3(-1e30f, -1e30f, -1e30f);
             bins[b].count = 0;
         }
@@ -108,12 +110,12 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
 
         // Sweep from left: prefix surface area and count
         float left_area[NUM_BINS - 1];
-        int   left_count[NUM_BINS - 1];
+        int left_count[NUM_BINS - 1];
         {
             AABB running = bins[0].bounds;
-            int  rc = bins[0].count;
+            int rc = bins[0].count;
             for (int s = 0; s < NUM_BINS - 1; s++) {
-                left_area[s]  = aabb_surface_area(running);
+                left_area[s] = aabb_surface_area(running);
                 left_count[s] = rc;
                 if (s + 1 < NUM_BINS - 1) {
                     running = union_aabb(running, bins[s + 1].bounds);
@@ -125,10 +127,10 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
         // Sweep from right: evaluate cost at each split
         {
             AABB running = bins[NUM_BINS - 1].bounds;
-            int  rc = bins[NUM_BINS - 1].count;
+            int rc = bins[NUM_BINS - 1].count;
             for (int s = NUM_BINS - 2; s >= 0; s--) {
                 float right_area = aabb_surface_area(running);
-                int   right_count = rc;
+                int right_count = rc;
                 float cost = left_area[s] * left_count[s] + right_area * right_count;
                 if (cost < best_cost) {
                     best_cost = cost;
@@ -168,8 +170,7 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
     }
 
     // Fallback: equal-count split if SAH partition is degenerate
-    if (mid == start || mid == end)
-        mid = start + count / 2;
+    if (mid == start || mid == end) mid = start + count / 2;
 
     node.tri_idx = -1;
     node.left = build_bvh_recursive(nodes, node_count, tri_indices, start, mid, tris);
@@ -177,9 +178,9 @@ static int build_bvh_recursive(BVHNode *nodes, int &node_count,
     return idx;
 }
 
-static void build_bvh(Arena *arena, const Triangle *tris, int num_tris,
-                       BVHNode *&h_nodes, int &num_nodes) {
-    int *indices = ArenaPush<int>(arena, num_tris);
+static void
+build_bvh(Arena* arena, const Triangle* tris, int num_tris, BVHNode*& h_nodes, int& num_nodes) {
+    int* indices = ArenaPush<int>(arena, num_tris);
     for (int i = 0; i < num_tris; i++) indices[i] = i;
 
     h_nodes = ArenaPush<BVHNode>(arena, 2 * num_tris);
