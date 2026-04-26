@@ -178,14 +178,26 @@ debug_checker_kernel(u32* framebuffer, int width, int height, Camera cam, const 
     float3 c = make_float3(0, 0, 0);
     if (trace_scene(ray, instances, num_instances, nullptr, hit, dummy_box, dummy_tri)) {
         float3 p = ray.origin + ray.dir * hit.t;
-        // Checker: alternate every 0.5 units along each axis
-        f32 scale = 2.f;
-        int cx = (int)floorf(p.x * scale);
-        int cy = (int)floorf(p.y * scale);
-        int cz = (int)floorf(p.z * scale);
-        b32 white = ((cx + cy + cz) & 1) == 0;
-        // Shade by facing angle for depth
+        // Checker: project onto the two tangent axes of the surface.
+        // Drop the axis most aligned with the normal to avoid float noise.
         float3 n = hit.normal;
+        f32 ax = fabsf(n.x), ay = fabsf(n.y), az = fabsf(n.z);
+        f32 scale = 2.f;
+        f32 u, v;
+        if (ax >= ay && ax >= az) {
+            u = p.y;
+            v = p.z;
+        } else if (ay >= az) {
+            u = p.x;
+            v = p.z;
+        } else {
+            u = p.x;
+            v = p.y;
+        }
+        int cu = (int)floorf(u * scale);
+        int cv = (int)floorf(v * scale);
+        b32 white = ((cu + cv) & 1) == 0;
+        // Shade by facing angle for depth
         if (dot(n, ray.dir) > 0) n = -n;
         f32 facing = fmaxf(dot(n, ray.dir * -1.f), 0.15f);
         c = white ? make_float3(facing * 0.9f, facing * 0.9f, facing * 0.85f)
