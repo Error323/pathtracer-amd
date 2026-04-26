@@ -1,13 +1,5 @@
-#pragma once
-#include "../bvh.h"
-#include "../constants.h"
-#include "../math.h"
-#include "../scene.h"
-#include "traverse_sw.hip"
 #ifdef USE_HW_RT
-#include "traverse_hw.hip"
 #endif
-#include <cfloat>
 
 // RNG: PCG hash
 
@@ -366,3 +358,4 @@ tonemap_kernel(const float3* input, uint32_t* framebuffer, int n) {
 }
 
 // Debug visualization kernels in debug.hip
+

@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "math.h"
-#include "scene.h"
-
 struct AABB {
     float3 mn, mx;
 };
@@ -187,3 +182,4 @@ build_bvh(Arena* arena, const Triangle* tris, int num_tris, BVHNode*& h_nodes, i
     num_nodes = 0;
     build_bvh_recursive(h_nodes, num_nodes, indices, 0, num_tris, tris);
 }
+

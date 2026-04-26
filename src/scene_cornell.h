@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "loader.h"
-#include "scene.h"
-
 // Cornell box with glass Stanford Dragon (instanced)
 static Scene
 build_scene_cornell(Arena* arena) {
@@ -80,3 +75,4 @@ build_scene_cornell(Arena* arena) {
 
     return s;
 }
+

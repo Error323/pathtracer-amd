@@ -1,12 +1,5 @@
-#pragma once
-#include "../constants.h"
-#include "../math.h"
-#include "../scene.h"
-#include "traverse_sw.hip"
 #ifdef USE_HW_RT
-#include "traverse_hw.hip"
 #endif
-#include <cfloat>
 
 // Forward declaration
 __device__ inline bool trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* mats,
@@ -157,3 +150,4 @@ test_kernel(const Instance* instances, int num_instances, const Material* mats, 
 }
 
 static constexpr int NUM_TESTS = 11;
+

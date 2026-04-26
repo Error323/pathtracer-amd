@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "loader.h"
-#include "scene.h"
-
 // San Miguel courtyard
 static Scene
 build_scene_sanmiguel(Arena* arena) {
@@ -60,3 +55,4 @@ build_scene_sanmiguel(Arena* arena) {
 
     return s;
 }
+

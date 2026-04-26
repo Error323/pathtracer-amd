@@ -1,8 +1,3 @@
-#pragma once
-#include <hip/hip_runtime.h>
-
-#include <cmath>
-
 // float3 operators (float3/make_float3 already defined by HIP)
 
 __host__ __device__ inline float3
@@ -205,3 +200,4 @@ mat4_trs(float3 translate, float rot_y_deg, float scale) {
     return mat4_mul(mat4_translate(translate.x, translate.y, translate.z),
                     mat4_mul(mat4_rotate_y(rot_y_deg), mat4_scale(scale, scale, scale)));
 }
+

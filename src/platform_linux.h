@@ -1,10 +1,3 @@
-#pragma once
-#include <sys/mman.h>
-#include <unistd.h>
-
-#include <cstddef>
-#include <cstdint>
-
 static void*
 PlatformVirtualReserve(size_t size) {
     return mmap(NULL, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -25,3 +18,4 @@ static int
 PlatformPageSize() {
     return getpagesize();
 }
+

@@ -1,7 +1,3 @@
-#pragma once
-#include "arena.h"
-#include "math.h"
-
 enum MaterialType : uint32_t {
     MAT_DIFFUSE = 0,
     MAT_MIRROR = 1,
@@ -160,3 +156,4 @@ build_area_lights(Arena* arena, const Triangle* tris, int num_tris, const Materi
     }
     printf("Lights: %d area lights\n", num_lights);
 }
+

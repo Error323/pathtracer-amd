@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "loader.h"
-#include "scene.h"
-
 // Showcase: 3 dragons + 2 spheres on a grey plane, each different material
 static Scene
 build_scene_showcase(Arena* arena) {
@@ -102,3 +97,4 @@ build_scene_showcase(Arena* arena) {
 
     return s;
 }
+

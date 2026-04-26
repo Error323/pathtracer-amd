@@ -1,13 +1,3 @@
-#pragma once
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <vector>
-
-#include "arena.h"
-#include "math.h"
-#include "scene.h"
-
 // Minimal OBJ loader — parses "v", "vn", and "f" lines.
 // Handles "f v", "f v/t", "f v//n", "f v/t/n" by parsing vertex and normal indices.
 // Triangulates quads (4-vertex faces) by fan decomposition.
@@ -121,3 +111,4 @@ transform_obj(Triangle* tris, int num_tris, float scale, float3 translate, float
         tris[i].n2 = rotate_y(tris[i].n2, c, s);
     }
 }
+

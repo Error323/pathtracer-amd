@@ -1,7 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "scene.h"
-
 // Minimal test scene: ground plane + light quad, no OBJ loading
 static Scene
 build_scene_test(Arena* arena) {
@@ -29,3 +25,4 @@ build_scene_test(Arena* arena) {
 
     return s;
 }
+

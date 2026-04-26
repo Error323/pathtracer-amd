@@ -1,11 +1,3 @@
-#pragma once
-#include <cfloat>
-
-#include "../bvh.h"
-#include "../constants.h"
-#include "../math.h"
-#include "../scene.h"
-
 struct Ray {
     float3 origin;
     float3 dir;
@@ -99,3 +91,4 @@ bvh_traverse(const Ray& ray, const BVHNode* nodes, int /*num_nodes*/, const Tria
     }
     return found;
 }
+

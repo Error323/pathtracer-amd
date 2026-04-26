@@ -1,13 +1,3 @@
-#pragma once
-#include <cassert>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-
-#include "bvh.h"
-#include "math.h"
-#include "scene.h"
-
 // ─── Node pointer encoding ──────────────────────────────────────────────────
 // bits 2:0  = node type
 // bits 31:3 = (byte_offset_from_base >> 3)
@@ -290,3 +280,4 @@ make_bvh_descriptor(uint64_t gpu_base_addr, uint64_t num_nodes_m1, uint32_t desc
     //  DW3 [31:28] = type = 0x8  (required by spec)
     desc[3] = (uint32_t)((num_nodes_m1 >> 32) & 0x3ffull) | (0x8u << 28);
 }
+

@@ -1,28 +1,41 @@
-#include <SDL3/SDL.h>
+// clang-format off
+// ── System headers ──
 #include <hip/hip_runtime.h>
-
+#include <SDL3/SDL.h>
 #include <OpenImageDenoise/oidn.hpp>
+#include <cassert>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <vector>
+#include <sys/mman.h>
+#include <unistd.h>
 
+// ── Engine (dependency order: no file includes another) ──
 #define USE_HW_RT
-
+#include "platform_linux.h"
+#include "math.h"
 #include "arena.h"
+#include "constants.h"
+#include "scene.h"
 #include "bvh.h"
 #include "bvh_hw.h"
-#include "kernels/debug.hip"
-#include "kernels/pathtrace.hip"
-#include "kernels/test.hip"
 #include "loader.h"
-#include "math.h"
-#include "scene.h"
+#include "kernels/traverse_sw.hip"
+#include "kernels/traverse_hw.hip"
+#include "kernels/pathtrace.hip"
+#include "kernels/debug.hip"
+#include "kernels/test.hip"
 #include "scene_cornell.h"
 #include "scene_dragon.h"
+#include "scene_sponza.h"
 #include "scene_sanmiguel.h"
 #include "scene_showcase.h"
-#include "scene_sponza.h"
 #include "scene_test.h"
+// clang-format on
 
 #define HIP_CHECK(call)                                                                           \
     do {                                                                                          \

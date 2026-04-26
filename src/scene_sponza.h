@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "loader.h"
-#include "scene.h"
-
 // Sponza Atrium with overhead area light
 static Scene
 build_scene_sponza(Arena* arena) {
@@ -71,3 +66,4 @@ build_scene_sponza(Arena* arena) {
 
     return s;
 }
+

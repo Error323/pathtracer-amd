@@ -1,12 +1,3 @@
-#pragma once
-#include <cfloat>
-
-#include "../bvh_hw.h"
-#include "../constants.h"
-#include "../math.h"
-#include "../scene.h"
-#include "traverse_sw.hip"  // reuse Ray, HitInfo, make_ray
-
 // ─── GCC __vector_size__ types required by the AMDGCN builtin ───────────────
 // The builtin signature (BuiltinsAMDGPU.def "V4UiUifV4fV4fV4fV4Ui") uses
 // GCC-style __vector_size__ vectors, not HIP's ext_vector_type float4/uint4.
@@ -119,3 +110,4 @@ hw_bvh_traverse(const Ray& ray,
     }
     return found;
 }
+

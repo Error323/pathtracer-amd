@@ -1,11 +1,5 @@
-#pragma once
-#include "../math.h"
-#include "../scene.h"
-#include "traverse_sw.hip"
 #ifdef USE_HW_RT
-#include "traverse_hw.hip"
 #endif
-#include <cfloat>
 
 // Forward declaration — defined in pathtrace.hip
 __device__ inline bool trace_scene(const Ray& ray, const Instance* instances, int num_instances, const Material* mats,
@@ -204,3 +198,4 @@ debug_checker_kernel(uint32_t* framebuffer, int width, int height, Camera cam, c
 
     write_pixel(framebuffer, y * width + x, c);
 }
+

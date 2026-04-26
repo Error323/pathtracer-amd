@@ -1,10 +1,3 @@
-#pragma once
-#include <cassert>
-#include <cstdint>
-#include <cstring>
-
-#include "platform_linux.h"
-
 #define KiB(x) ((int64_t)(x) * 1024)
 #define MiB(x) ((int64_t)(x) * 1024 * 1024)
 #define GiB(x) ((int64_t)(x) * 1024 * 1024 * 1024)
@@ -105,3 +98,4 @@ ArenaFree(Arena* arena) {
         PlatformVirtualFree(c->current, c->reserved);
     }
 }
+

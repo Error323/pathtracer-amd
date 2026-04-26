@@ -1,8 +1,3 @@
-#pragma once
-#include "constants.h"
-#include "loader.h"
-#include "scene.h"
-
 // Stanford Dragon on a white floor with GI
 static Scene
 build_scene_dragon(Arena* arena) {
@@ -61,3 +56,4 @@ build_scene_dragon(Arena* arena) {
 
     return s;
 }
+

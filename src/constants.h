@@ -1,5 +1,3 @@
-#pragma once
-
 // ─── Ray tracing epsilons ───────────────────────────────────────────────────
 constexpr float RAY_EPSILON = 1e-4f;    // minimum hit distance / self-intersection offset
 constexpr float RAY_DEGEN_EPS = 1e-7f;  // degenerate triangle / axis threshold
@@ -38,3 +36,4 @@ float3_to_abgr8(float3 c) {
     c = gamma_correct(aces_tonemap(c));
     return (0xFFu << 24) | ((uint8_t)(c.z * 255.f) << 16) | ((uint8_t)(c.y * 255.f) << 8) | (uint8_t)(c.x * 255.f);
 }
+
