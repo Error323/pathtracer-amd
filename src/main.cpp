@@ -35,6 +35,7 @@
 #include "scene_sponza.h"
 #include "scene_sanmiguel.h"
 #include "scene_showcase.h"
+#include "scene_dragons.h"
 #include "scene_test.h"
 // clang-format on
 
@@ -137,7 +138,8 @@ main(int argc, char** argv) {
         // scene = build_scene_dragon(scratch);
         // scene = build_scene_sponza(scratch);
         // scene = build_scene_sanmiguel(scratch);
-        scene = build_scene_showcase(scratch);
+        // scene = build_scene_showcase(scratch);
+        scene = build_scene_dragons(scratch);
     }
 
     printf("Scene: %d meshes, %d instances, %d materials\n", scene.num_meshes, scene.num_instances, scene.num_mats);
