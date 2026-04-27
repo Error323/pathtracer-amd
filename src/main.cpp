@@ -27,6 +27,7 @@
 #include "kernels/traverse_sw.hip"
 #include "kernels/traverse_hw.hip"
 #include "kernels/pathtrace.hip"
+#include "kernels/upscale.hip"
 #include "kernels/debug.hip"
 #include "kernels/test.hip"
 #include "scene_cornell.h"
@@ -77,16 +78,27 @@ main(int argc, char** argv) {
     for (s32 i = 1; i < argc; i++)
         if (strcmp(argv[i], "--test") == 0) test_mode = true;
 
-    constexpr s32 WIDTH = 1920;
-    constexpr s32 HEIGHT = 1080;
-
     // --- SDL3 init ---
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
 
-    SDL_Window* window = SDL_CreateWindow("RDNA3 Path Tracer", WIDTH, HEIGHT, 0);
+    // Query the monitor's native resolution; render at half that and upscale for fullscreen.
+    SDL_DisplayID disp = SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode* disp_mode = SDL_GetDesktopDisplayMode(disp);
+    if (!disp_mode) {
+        fprintf(stderr, "SDL_GetDesktopDisplayMode failed: %s\n", SDL_GetError());
+        return 1;
+    }
+    s32 fs_width = disp_mode->w;
+    s32 fs_height = disp_mode->h;
+    s32 render_width = fs_width / 2;
+    s32 render_height = fs_height / 2;
+    printf("Display %u: native %dx%d @ %.1fHz, render %dx%d\n", disp, fs_width, fs_height, disp_mode->refresh_rate,
+           render_width, render_height);
+
+    SDL_Window* window = SDL_CreateWindow("RDNA3 Path Tracer", render_width, render_height, 0);
     if (!window) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         return 1;
@@ -99,9 +111,16 @@ main(int argc, char** argv) {
     }
 
     SDL_Texture* texture =
-        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, WIDTH, HEIGHT);
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, render_width, render_height);
     if (!texture) {
         fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_Texture* texture_fs =
+        SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, fs_width, fs_height);
+    if (!texture_fs) {
+        fprintf(stderr, "SDL_CreateTexture (fs) failed: %s\n", SDL_GetError());
         return 1;
     }
 
@@ -224,31 +243,35 @@ main(int argc, char** argv) {
     // --- Framebuffer + accumulation buffer ---
     u32* d_framebuffer = nullptr;
     float4* d_accum = nullptr;
-    u32* h_framebuffer = ArenaPush<u32>(permanent, WIDTH * HEIGHT);
+    u32* h_framebuffer = ArenaPush<u32>(permanent, render_width * render_height);
+    u32* h_framebuffer_fs = ArenaPush<u32>(permanent, fs_width * fs_height);
     printf("Memory: permanent committed %lld MiB\n", (long long)(permanent->current->committed / MiB(1)));
-    HIP_CHECK(hipMalloc(&d_framebuffer, WIDTH * HEIGHT * sizeof(u32)));
-    HIP_CHECK(hipMalloc(&d_accum, WIDTH * HEIGHT * sizeof(float4)));
-    HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
+    HIP_CHECK(hipMalloc(&d_framebuffer, render_width * render_height * sizeof(u32)));
+    HIP_CHECK(hipMalloc(&d_accum, render_width * render_height * sizeof(float4)));
+    HIP_CHECK(hipMemset(d_accum, 0, render_width * render_height * sizeof(float4)));
+
+    u32* d_framebuffer_fs = nullptr;
+    HIP_CHECK(hipMalloc(&d_framebuffer_fs, fs_width * fs_height * sizeof(u32)));
 
     // --- Denoiser aux buffers (GPU) ---
     float3 *d_albedo = nullptr, *d_normal = nullptr;
-    HIP_CHECK(hipMalloc(&d_albedo, WIDTH * HEIGHT * sizeof(float3)));
-    HIP_CHECK(hipMalloc(&d_normal, WIDTH * HEIGHT * sizeof(float3)));
+    HIP_CHECK(hipMalloc(&d_albedo, render_width * render_height * sizeof(float3)));
+    HIP_CHECK(hipMalloc(&d_normal, render_width * render_height * sizeof(float3)));
 
     // --- OIDN (HIP backend — match benchmark: Device storage, simple device creation) ---
     oidn::DeviceRef oidn_device = oidn::newDevice(oidn::DeviceType::HIP);
     oidn_device.commit();
     printf("OIDN device type: %d (1=CPU, 4=HIP)\n", oidn_device.get<int>("type"));
-    const size_t oidn_buf_size = (size_t)WIDTH * HEIGHT * 3 * sizeof(f32);
+    const size_t oidn_buf_size = (size_t)render_width * render_height * 3 * sizeof(f32);
     oidn::BufferRef oidn_color = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::BufferRef oidn_albedo = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::BufferRef oidn_normal = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::BufferRef oidn_output = oidn_device.newBuffer(oidn_buf_size, oidn::Storage::Device);
     oidn::FilterRef oidn_filter = oidn_device.newFilter("RT");
-    oidn_filter.setImage("color", oidn_color, oidn::Format::Float3, WIDTH, HEIGHT);
-    oidn_filter.setImage("albedo", oidn_albedo, oidn::Format::Float3, WIDTH, HEIGHT);
-    oidn_filter.setImage("normal", oidn_normal, oidn::Format::Float3, WIDTH, HEIGHT);
-    oidn_filter.setImage("output", oidn_output, oidn::Format::Float3, WIDTH, HEIGHT);
+    oidn_filter.setImage("color", oidn_color, oidn::Format::Float3, render_width, render_height);
+    oidn_filter.setImage("albedo", oidn_albedo, oidn::Format::Float3, render_width, render_height);
+    oidn_filter.setImage("normal", oidn_normal, oidn::Format::Float3, render_width, render_height);
+    oidn_filter.setImage("output", oidn_output, oidn::Format::Float3, render_width, render_height);
     oidn_filter.set("hdr", true);
     oidn_filter.set("cleanAux", true);  // albedo/normal are noise-free first-hit data
     oidn_filter.commit();
@@ -276,6 +299,7 @@ main(int argc, char** argv) {
     // --- Input state ---
     b32 keys[SDL_SCANCODE_COUNT] = {};
     b32 mouse_captured = false;
+    b32 fullscreen = false;
     f32 move_speed = 3.0f;
     f32 look_speed = 0.003f;
     s32 frame = 0;
@@ -315,6 +339,12 @@ main(int argc, char** argv) {
                                cam.focus_dist);
                     }
                     if (ev.key.scancode == SDL_SCANCODE_R) cam = scene.cam;
+                    if (ev.key.scancode == SDL_SCANCODE_F) {
+                        fullscreen = !fullscreen;
+                        SDL_SetWindowFullscreen(window, fullscreen);
+                        printf("Fullscreen %s (upscale %dx%d -> %dx%d)\n", fullscreen ? "ON" : "OFF", render_width, render_height,
+                               fs_width, fs_height);
+                    }
                     if (ev.key.scancode >= SDL_SCANCODE_1 && ev.key.scancode <= SDL_SCANCODE_9) {
                         s32 mode = ev.key.scancode - SDL_SCANCODE_1 + 1;
                         debug_mode = (debug_mode == mode) ? 0 : mode;
@@ -367,7 +397,7 @@ main(int argc, char** argv) {
                           cam.yaw != prev_cam.yaw || cam.pitch != prev_cam.pitch || cam.aperture != prev_cam.aperture ||
                           cam.focus_dist != prev_cam.focus_dist);
         if (cam_moved) {
-            HIP_CHECK(hipMemset(d_accum, 0, WIDTH * HEIGHT * sizeof(float4)));
+            HIP_CHECK(hipMemset(d_accum, 0, render_width * render_height * sizeof(float4)));
             frame = 0;
             prev_cam = cam;
         }
@@ -375,28 +405,28 @@ main(int argc, char** argv) {
         // Render
         HIP_CHECK(hipMemset(d_stats, 0, sizeof(PathtraceStats)));
         dim3 block(16, 16);
-        dim3 grid((WIDTH + block.x - 1) / block.x, (HEIGHT + block.y - 1) / block.y);
+        dim3 grid((render_width + block.x - 1) / block.x, (render_height + block.y - 1) / block.y);
         switch (debug_mode) {
             case 1:
-                debug_bvh_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_bvh_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             case 2:
-                debug_overdraw_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_overdraw_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             case 3:
-                debug_normal_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_normal_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             case 4:
-                debug_depth_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_depth_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             case 5:
-                debug_wireframe_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_wireframe_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             case 6:
-                debug_checker_kernel<<<grid, block>>>(d_framebuffer, WIDTH, HEIGHT, cam, d_instances, num_instances);
+                debug_checker_kernel<<<grid, block>>>(d_framebuffer, render_width, render_height, cam, d_instances, num_instances);
                 break;
             default:
-                pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, WIDTH, HEIGHT, frame, cam, d_mats,
+                pathtrace_kernel<<<grid, block>>>(d_accum, d_framebuffer, render_width, render_height, frame, cam, d_mats,
                                                   d_instances, num_instances, d_lights, num_lights, d_albedo, d_normal,
                                                   d_stats, denoiser_active ? 4 : 8);
                 break;
@@ -412,7 +442,7 @@ main(int argc, char** argv) {
         frame++;
 
         if (denoiser_active) {
-            s32 n = WIDTH * HEIGHT;
+            s32 n = render_width * render_height;
             pack_color_kernel<<<(n + 255) / 256, 256>>>(d_accum, (float3*)oidn_color.getData(), n);
             HIP_CHECK(hipMemcpy(oidn_albedo.getData(), d_albedo, oidn_buf_size, hipMemcpyDeviceToDevice));
             HIP_CHECK(hipMemcpy(oidn_normal.getData(), d_normal, oidn_buf_size, hipMemcpyDeviceToDevice));
@@ -424,14 +454,30 @@ main(int argc, char** argv) {
         }
 
         // Copy to host and display
-        HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer, WIDTH * HEIGHT * sizeof(u32), hipMemcpyDeviceToHost));
+        if (fullscreen) {
+            dim3 ublock(16, 16);
+            dim3 ugrid((fs_width + ublock.x - 1) / ublock.x, (fs_height + ublock.y - 1) / ublock.y);
+            if (denoiser_active) {
+                upscale_lanczos3_f3_kernel<<<ugrid, ublock>>>((const float3*)oidn_output.getData(), d_framebuffer_fs,
+                                                              render_width, render_height, fs_width, fs_height);
+            } else {
+                upscale_lanczos3_f4_kernel<<<ugrid, ublock>>>(d_accum, d_framebuffer_fs, render_width, render_height,
+                                                              fs_width, fs_height);
+            }
+            HIP_CHECK(hipMemcpy(h_framebuffer_fs, d_framebuffer_fs, fs_width * fs_height * sizeof(u32),
+                                hipMemcpyDeviceToHost));
+        } else {
+            HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer, render_width * render_height * sizeof(u32), hipMemcpyDeviceToHost));
+        }
 
-        // Save PPM on 'P' keypress (or first frame if -dump flag ever added)
         if (keys[SDL_SCANCODE_P]) {
+            if (fullscreen) {
+                HIP_CHECK(hipMemcpy(h_framebuffer, d_framebuffer, render_width * render_height * sizeof(u32), hipMemcpyDeviceToHost));
+            }
             FILE* f = fopen("frame.ppm", "wb");
             if (f) {
-                fprintf(f, "P6\n%d %d\n255\n", WIDTH, HEIGHT);
-                for (s32 i = 0; i < WIDTH * HEIGHT; i++) {
+                fprintf(f, "P6\n%d %d\n255\n", render_width, render_height);
+                for (s32 i = 0; i < render_width * render_height; i++) {
                     u32 px = h_framebuffer[i];
                     u8 rgb[3] = {(u8)(px & 0xFF), (u8)((px >> 8) & 0xFF), (u8)((px >> 16) & 0xFF)};
                     fwrite(rgb, 1, 3, f);
@@ -441,8 +487,13 @@ main(int argc, char** argv) {
             }
         }
 
-        SDL_UpdateTexture(texture, NULL, h_framebuffer, WIDTH * sizeof(u32));
-        SDL_RenderTexture(renderer, texture, NULL, NULL);
+        if (fullscreen) {
+            SDL_UpdateTexture(texture_fs, NULL, h_framebuffer_fs, fs_width * sizeof(u32));
+            SDL_RenderTexture(renderer, texture_fs, NULL, NULL);
+        } else {
+            SDL_UpdateTexture(texture, NULL, h_framebuffer, render_width * sizeof(u32));
+            SDL_RenderTexture(renderer, texture, NULL, NULL);
+        }
 
         if (show_debug) {
             char line[128];
@@ -465,6 +516,7 @@ main(int argc, char** argv) {
     // Cleanup
     ArenaFree(permanent);
     HIP_CHECK(hipFree(d_framebuffer));
+    HIP_CHECK(hipFree(d_framebuffer_fs));
     HIP_CHECK(hipFree(d_accum));
     HIP_CHECK(hipFree(d_stats));
     HIP_CHECK(hipFree(d_albedo));
@@ -477,6 +529,7 @@ main(int argc, char** argv) {
     HIP_CHECK(hipFree(d_mats));
     if (d_lights) HIP_CHECK(hipFree(d_lights));
     SDL_DestroyTexture(texture);
+    SDL_DestroyTexture(texture_fs);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();

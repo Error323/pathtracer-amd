@@ -37,7 +37,7 @@ constexpr f32 DEFAULT_FOV_DEG = 60.0f;
 constexpr f32 DEFAULT_FOCUS_DIST = 5.0f;
 
 // ─── Arena allocator sizes ──────────────────────────────────────────────────
-constexpr s64 PERMANENT_ARENA_RESERVE = MiB(16);
+constexpr s64 PERMANENT_ARENA_RESERVE = MiB(64);
 constexpr s64 PERMANENT_ARENA_COMMIT = KiB(64);
 constexpr s64 SCRATCH_ARENA_RESERVE = GiB(8);
 constexpr s64 SCRATCH_ARENA_COMMIT = MiB(4);
